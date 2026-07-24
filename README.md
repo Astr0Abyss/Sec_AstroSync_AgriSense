@@ -1,172 +1,127 @@
 # SEC_AstroSync AgriSense AI
 
-**AgriSense AI - Autonomous Agricultural Advisor** helps a smallholder farmer
-move from an incomplete request to a weather-grounded, source-grounded, costed
-season plan.
+AgriSense AI is a controlled Tier 0 agricultural advisor for Bangladesh. It
+takes an incomplete farmer request, asks only for missing facts, grounds the
+decision in live weather and cited agricultural evidence, ranks at least three
+crops deterministically, resumes after crop selection, and returns a dated
+season plan and deterministic financial projection with a safe trace.
 
-This branch contains the Phase 1 foundation only. It intentionally does not
-implement LangGraph orchestration, model calls, weather tools, RAG ingestion,
-crop ranking, season planning, financial calculations, bdapps, or deployment.
+This integration branch contains the complete local Tier 0 path. It is not a
+deployment branch and does not implement bdapps payments, disease detection,
+or any Tier 1/Tier 2 feature.
 
-## Foundation architecture
+## Implemented architecture
 
-- Next.js and TypeScript frontend in `apps/web`
-- Async FastAPI and Pydantic v2 backend in `apps/api`
-- SQLAlchemy 2 async runtime foundation
-- Alembic migration framework with a proposed, unapplied initial migration
-- Original Phase 1 schema boundary containing the 18 tables listed in
-  `TASKS.md`; additional full Tier 0 support tables remain later-phase work
-- Neon PostgreSQL runtime boundary using `DATABASE_URL`
-- Direct migration boundary using `DATABASE_URL_DIRECT`
-- Stable small contracts in `packages/shared`; FastAPI OpenAPI remains the
-  source for future generated application types
-- Ruff, mypy, pytest, ESLint, TypeScript, production-build, and CI checks
+- Responsive Next.js TypeScript App Router frontend in `apps/web`
+- Async FastAPI/Pydantic API in `apps/api`
+- One bounded LangGraph `StateGraph` with `conversation_id` as `thread_id`
+- Neon PostgreSQL, pgvector RAG, relational farmer memory, and PostgreSQL
+  checkpoints
+- Real Nominatim location confirmation and Open-Meteo weather adapters
+- Seven-crop structured relational source data
+- Deterministic crop ranking, season calendar, weather risk, and finance
+- Ordered SSE progress and persisted `agent_runs` / `agent_steps` trace
+- 1536-dimensional `text-embedding-3-large` RAG data in Neon development
 
-The full Tier 0 definition of done remains in
-`docs/02_TIER0_SCOPE_AND_ACCEPTANCE.md`.
+Numeric calculations read only structured relational records. RAG text is used
+only for agricultural explanations and citations. Missing or incompatible
+values block calculations instead of becoming zero.
 
 ## Repository layout
 
 ```text
-apps/
-  api/                 FastAPI service, tests, and Alembic
-  web/                 Next.js App Router application
-packages/
-  shared/              Small stable frontend contracts
-data/rag/
-  raw/                 Ignored local source material
-  curated/             Safe curated artifacts
-deployment/
-  nginx/               Reserved deployment boundary
-  systemd/             Reserved deployment boundary
-  scripts/             Reserved deployment boundary
-scripts/               Local repository utilities
-tests/                 Future cross-application tests
+apps/api/                    FastAPI, LangGraph, data services, engines, tests
+apps/web/                    Next.js live Tier 0 UI and labeled fixture previews
+packages/shared/             Small stable frontend contracts
+data/phase2_crop_handoff/    Validated seven-crop structured/RAG handoff
+docs/                        Architecture, contracts, testing, and operations
+deployment/                  Reserved boundary; nothing is deployed
 ```
 
-## Prerequisites
+Read `AGENTS.md` and `PROJECT_MINDMAP.md` before changing any feature.
 
-- Python 3.12 or newer
-- Node.js 24
-- pnpm
-- A local ignored environment file based on `.env.example`
+## Local setup
 
-Never commit or print credentials. Runtime traffic uses the pooled Neon URL in
-`DATABASE_URL`; Alembic uses only `DATABASE_URL_DIRECT`.
-
-## Environment setup
-
-From the repository root:
+Prerequisites are Python 3.12+, Node.js 20.9+, and pnpm 11.9.
 
 ```powershell
-Copy-Item .env.example .env
+python -m venv apps/api/.venv
+apps/api/.venv/Scripts/python -m pip install -e "apps/api[dev]"
+pnpm install --reporter=append-only
 ```
 
-Fill the local `.env` outside Codex output. The API can start without database
-credentials so `/health` remains a true liveness endpoint. `/ready` returns a
-bounded not-ready response until the development database is configured and
-its required extensions can be verified.
+Copy variable names from `.env.example` into an ignored local environment file.
+Never commit or print values. Runtime database traffic uses `DATABASE_URL`;
+Alembic and approved checkpointer administration use `DATABASE_URL_DIRECT`.
+The browser receives only `NEXT_PUBLIC_API_URL`.
 
-## Backend development
-
-Create a local virtual environment and install the service:
+Run the API and web app separately:
 
 ```powershell
-& 'C:\path\to\python3.12.exe' -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e "apps/api[dev]"
-```
-
-Run the API on the future VPS-compatible loopback address:
-
-```powershell
-python -m uvicorn agrisense_api.main:app --app-dir apps/api --host 127.0.0.1 --port 3001 --reload
-```
-
-Backend checks:
-
-```powershell
-python -m ruff check apps/api
-python -m mypy apps/api/agrisense_api
-python -m pytest apps/api/tests
-```
-
-Operational endpoints:
-
-- `GET http://127.0.0.1:3001/health`
-- `GET http://127.0.0.1:3001/ready`
-- OpenAPI: `http://127.0.0.1:3001/openapi.json`
-
-## Alembic
-
-Inspect the proposed migration without applying it:
-
-```powershell
-python -m alembic -c apps/api/alembic.ini history
-python -m alembic -c apps/api/alembic.ini heads
-```
-
-Create a future reviewed revision:
-
-```powershell
-python -m alembic -c apps/api/alembic.ini revision --autogenerate -m "describe change"
-```
-
-`alembic upgrade head` is intentionally not part of Phase 1 verification.
-Applying any migration requires human review and approval first.
-
-## Frontend development
-
-Install the workspace and start Next.js:
-
-```powershell
-pnpm install
+apps/api/.venv/Scripts/python -m uvicorn agrisense_api.main:app --app-dir apps/api --host 127.0.0.1 --port 3001
 pnpm web:dev
 ```
 
-Frontend checks:
+Open `http://127.0.0.1:3000/conversation` for the complete Tier 0 flow.
+
+## Live API path
+
+- `GET /health`
+- `GET /ready`
+- `POST /api/v1/conversations`
+- `POST /api/v1/agent/runs`
+- `GET /api/v1/agent/runs/{run_id}`
+- `GET /api/v1/agent/runs/{run_id}/events`
+- `GET /api/v1/agent/runs/{run_id}/trace`
+- `POST /api/v1/conversations/{conversation_id}/confirm-location`
+- `POST /api/v1/conversations/{conversation_id}/select-crop`
+- `GET /api/v1/location/search`
+- `GET /api/v1/weather`
+
+The UI creates an anonymous development conversation, sends explicit structured
+intake, consumes the SSE stream, and uses the same conversation/thread for
+location and crop interrupts. It renders weather, ranked crops, citations,
+calendar, finance, and trace from safe backend responses.
+
+## Verification
+
+Backend:
 
 ```powershell
-pnpm web:lint
-pnpm web:typecheck
-pnpm web:build
+apps/api/.venv/Scripts/python -m ruff check apps/api
+apps/api/.venv/Scripts/python -m mypy apps/api/agrisense_api
+apps/api/.venv/Scripts/python -m pytest apps/api/tests
+apps/api/.venv/Scripts/python -m alembic -c apps/api/alembic.ini heads
+apps/api/.venv/Scripts/python -m alembic -c apps/api/alembic.ini history
 ```
 
-The browser reads only `NEXT_PUBLIC_API_URL`. Never place server credentials in
-a `NEXT_PUBLIC_*` value.
-
-## Complete local verification
-
-After installing both dependency sets:
+Frontend:
 
 ```powershell
-.\scripts\verify.ps1
+pnpm --filter web lint
+pnpm --filter web typecheck
+pnpm --filter web build
 ```
 
-The optional live database readiness test is skipped when `DATABASE_URL` is not
-present. A skipped test is not evidence that Neon connectivity works.
+Neon development integration tests are opt-in and reject non-Neon hosts. They
+cover readiness, seven-crop repositories, pgvector retrieval with citation
+metadata, checkpoint resume, memory isolation, and Tier 0 result persistence.
+No test runs `alembic upgrade`.
 
-## Real versus mock
+## Real versus isolated fixtures
 
-This table describes the intended product and must be updated as later phases
-are completed.
+| Boundary | Status |
+|---|---|
+| Conversation route and complete Tier 0 UI | Real API/SSE path |
+| Location and weather services | Real adapters; mocked HTTP in automated tests |
+| Crop ranking, calendar, finance, weather risk | Real deterministic code |
+| Neon data, RAG, memory, checkpoints | Real development integration |
+| Model calls | Configured providers; fake structured responses in automated tests |
+| Standalone recommendation/plan/trace preview routes | Labeled UI fixtures |
+| bdapps, deployment, production migration | Deferred / not performed |
 
-| Component | Real / sourced / mock | Phase 1 status |
-|---|---|---|
-| API health/readiness | Real local code | Implemented in the foundation |
-| Neon connection | Real when privately configured | Adapter and optional test only |
-| Weather | Real Open-Meteo | Deferred |
-| Geocoding | Real Nominatim | Deferred |
-| Agricultural knowledge | Real public sources through RAG | Deferred |
-| Crop scoring | Deterministic | Deferred |
-| Finance | Deterministic | Deferred |
-| SoilGrids | Optional real service | Deferred |
-| bdapps CaaS | Sandbox/simulator | Deferred until Tier 0 is stable |
-| Demo farmer | Mock | Deferred and must be labeled |
+## Safety
 
-## Safety boundary
-
-Phase 1 performs no push, deployment, VPS change, DNS change, production
-database change, or Alembic upgrade. See `AGENTS.md` and `RUNBOOK.md` before
-starting later work.
+No production database, deployment, DNS, VPS, billing, payment, push-to-main,
+or migration action belongs to routine local verification. See `RUNBOOK.md`
+before any infrastructure action.

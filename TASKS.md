@@ -4,7 +4,8 @@ Status legend: `[ ]` not started, `[-]` in progress, `[x]` complete, `[!]` block
 
 Phase 1 is complete. On 24 July 2026 the approved Neon development database
 was migrated through `20260724_0002` for the Phase 3 RAG/memory foundation.
-Production was not accessed or changed.
+The Tier 0 backend and frontend are integrated on
+`integration/tier0-complete`. Production was not accessed or changed.
 
 ## Phase 0 — Confirm foundations
 
@@ -56,8 +57,8 @@ Production was not accessed or changed.
 
 - [x] Add LangGraph Postgres checkpointer setup
 - [x] Use `conversation_id` as graph `thread_id`
-- [-] Implement repositories for users/farms/farm_profiles (Tier 0 context
-  load/update is complete; shell-creation HTTP routes remain)
+- [x] Implement repositories for users/farms/farm_profiles, including the
+  anonymous Tier 0 conversation-shell creation route
 - [x] Implement Tier 0 repositories for conversations/messages/summaries
 - [x] Implement long-term confirmed farmer-memory persistence
 - [x] Add typed conversation-summary and confirmed-fact repository foundations
@@ -141,23 +142,32 @@ Production was not accessed or changed.
 
 ## Phase 6 — Frontend Tier 0
 
-- [ ] Farmer conversation page
-- [ ] Intake progress/missing-field view
-- [ ] Three-crop comparison cards
-- [ ] Crop selection action
-- [ ] Dated season calendar
-- [ ] Itemized financial table with editable prices
-- [ ] Source/citation drawer
-- [ ] Weather evidence card with attribution
-- [ ] Agent trace panel
-- [ ] Error/retry states
+- [x] Live farmer conversation with persistent conversation/thread creation
+- [x] Real intake progress and one-field targeted follow-ups
+- [x] Real three-crop comparison with deterministic score components
+- [x] Live location confirmation and crop-selection interrupt/resume
+- [x] Real dated season calendar/timeline rendering
+- [x] Real itemized financial projection rendering; browser calculations remain
+  intentionally disabled
+- [x] RAG source/citation display with low-confidence warning
+- [x] Real weather evidence display
+- [x] Live SSE milestones and persisted judge-visible trace
+- [x] Loading, empty, error, retry, and unavailable states
 - [ ] Bengali/English text toggle if time remains
-- [ ] Mobile responsive layout
+- [x] Mobile responsive layout
+- [x] Isolate product fixtures from the live conversation runtime path
+- [x] Connect typed frontend API boundaries to live Tier 0 endpoints
+- [x] Connect progress streaming and verify ordering, failure, same-thread
+  resume, sanitization, desktop rendering, and mobile responsiveness
 
 ## Phase 7 — Integration and production
 
 - [x] End-to-end local backend flow with crop interrupt/resume and ordered SSE
 - [x] End-to-end development database persistence/checkpoint flow
+- [x] End-to-end local browser flow from incomplete intake through citations,
+  season plan, finance, and safe trace
+- [x] Verify Neon development readiness, seven-crop repository, filtered RAG
+  retrieval, checkpoint resume, memory isolation, and result persistence
 - [ ] Deploy FastAPI to VPS beside test service
 - [ ] Configure production systemd unit
 - [ ] Update Nginx upstream
@@ -167,11 +177,11 @@ Production was not accessed or changed.
 - [ ] Ingest production RAG corpus
 - [ ] Run smoke tests
 - [ ] Verify reboot recovery
-- [ ] Verify no secrets in repository/build
+- [x] Verify no secrets in repository, responses, logs, or frontend build
 
 ## Phase 8 — Judging readiness
 
-- [ ] Complete all Tier 0 acceptance tests
+- [x] Complete all local and Neon development Tier 0 acceptance tests
 - [ ] Add bdapps CaaS sandbox only after Tier 0 is stable
 - [ ] Finish README real-vs-mock table
 - [ ] Prepare four-minute demo

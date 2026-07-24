@@ -47,6 +47,8 @@ The routes are:
   `district` and `upazila` query fields
 - `GET /api/v1/weather`: Asia/Dhaka current, hourly, and daily forecasts for
   confirmed coordinates (`forecast_days` defaults to 7; range 1–16)
+- `POST /api/v1/conversations`: create the anonymous user/farm/profile/
+  conversation shell; `conversation_id` is also the graph `thread_id`
 - `POST /api/v1/agent/runs`: create a queued intake workflow run
 - `GET /api/v1/agent/runs/{run_id}`: read safe run status and output
 - `GET /api/v1/agent/runs/{run_id}/events`: execute/replay ordered SSE progress
@@ -56,9 +58,10 @@ The routes are:
 - `POST /api/v1/conversations/{conversation_id}/select-crop`: resume the same
   conversation/thread with one offered ranked crop
 
-The agent routes require the application migrations, official LangGraph
-PostgreSQL checkpoint tables, and an existing conversation row. Opening the SSE
-route executes a queued run. Incomplete intake asks one question for the
+The agent routes require the application migrations and official LangGraph
+PostgreSQL checkpoint tables. The conversation route creates the required
+relational shell without a schema change. Opening the SSE route executes a
+queued run. Incomplete intake asks one question for the
 highest-priority missing field. Complete intake confirms location, fetches
 weather and evidence, ranks three crops, then interrupts for the farmer's crop
 selection. The selection route queues `Command(resume=...)`; reopening the same
@@ -157,7 +160,8 @@ fertilizer totals, and irrigation offsets. The preparation lead time and
 season-total fertilizer planning anchor are explicit deterministic assumptions.
 All four engines are wired into the LangGraph backend. Recommendation,
 weather-snapshot, season-plan/activity, finance, memory, and trace records are
-persisted after a successful resumed run. The frontend remains unchanged.
+persisted after a successful resumed run. The Next.js conversation page uses
+the live run/SSE/location/crop/trace contracts and renders every Tier 0 result.
 
 ## Database conventions
 

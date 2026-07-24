@@ -1,5 +1,29 @@
 # Frontend UX and Agent Trace
 
+## Current implementation boundary
+
+The responsive Tier 0 frontend is implemented in `apps/web` with:
+
+- overview, conversation, recommendations, plan/finance, trace, and system
+  routes
+- a live `/conversation` workflow and isolated, explicitly labeled preview
+  fixtures
+- the existing shared health/readiness/error/status contracts
+- a typed fetch-based SSE client for the real agent stream
+- visible loading, empty, error, unavailable, and route error states
+
+The conversation route creates a relational conversation/thread, submits
+structured intake, renders missing-field progress, confirms location, shows
+weather/RAG/ranking evidence, resumes after crop selection, and renders the
+backend calendar, finance, citations, and safe trace. No browser arithmetic is
+authoritative. Standalone recommendation, demo-plan, and demo-trace routes keep
+labeled fixtures for design tests and demos.
+
+The stream client uses one bounded fetch per execution/resume so a completed
+SSE response does not reconnect and duplicate events. Browser verification
+covers all required milestone names, same-thread resume, mobile reflow, console
+errors, overlays, and secret markers.
+
 ## Priority
 
 The challenge says not to overinvest in UI. Build a clear, trustworthy, responsive interface rather than many pages.

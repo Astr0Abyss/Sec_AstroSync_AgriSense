@@ -16,7 +16,8 @@ Checks database connectivity, model configuration presence, and graph/checkpoint
 
 ### `POST /api/v1/conversations`
 
-Creates a demo/anonymous conversation and associated user/farm shell.
+Implemented. Creates an anonymous user, farm, blank farm profile, and active
+conversation. It performs no authentication or external side effect.
 
 Response:
 
@@ -25,13 +26,15 @@ Response:
   "conversation_id": "uuid",
   "user_id": "uuid",
   "farm_id": "uuid",
+  "thread_id": "uuid (same as conversation_id)",
   "status": "active"
 }
 ```
 
 ### `GET /api/v1/conversations/{conversation_id}`
 
-Returns safe current state, messages, known profile fields, and missing fields.
+Planned. The integrated frontend currently receives safe state through the
+agent-run status and trace routes.
 
 ## Agent
 
@@ -59,6 +62,8 @@ Request:
 confirmed. `farm_size`, when present, is `{ "value": 2, "unit": "acre" }`.
 `confirmed_location` and `planting_date` are optional. The graph uses structured
 model output only to extract explicit values and never guesses missing fields.
+The Next.js client always sends the cumulative explicit structured intake; the
+backend remains authoritative for validation and persistence.
 
 Response:
 

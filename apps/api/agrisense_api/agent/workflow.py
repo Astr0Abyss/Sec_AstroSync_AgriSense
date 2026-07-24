@@ -547,20 +547,35 @@ class Tier0Workflow:
 
     async def _request_crop_selection(self, state: AgriSenseState) -> NodeResult:
         ranking = CropRankingResponse.model_validate(state["crop_ranking_result"])
+        evidence = [
+            RagRetrievalResult.model_validate(item)
+            for item in state.get("rag_evidence", [])
+        ]
 
         async def operation() -> NodeResult:
             pending = {
                 "type": "crop_selection",
                 "message": "Please select one of the ranked crops.",
                 "crops": [
-                    {
-                        "crop_id": crop.crop_id,
-                        "crop": crop.crop,
-                        "rank": crop.rank,
-                        "suitability_score": str(crop.suitability_score),
-                    }
-                    for crop in ranking.ranked_crops
+                    crop.model_dump(mode="json") for crop in ranking.ranked_crops
                 ],
+                "weather": state.get("weather_observation", {}),
+                "citations": [
+                    {
+                        "chunk_id": item.chunk_id,
+                        "source_ids": item.source_ids,
+                        "source_title": item.source_title,
+                        "organization": item.organization,
+                        "source_url": item.source_url,
+                        "similarity_score": item.similarity_score,
+                    }
+                    for item in evidence
+                ],
+                "evidence_warning": (
+                    None
+                    if state.get("rag_confident")
+                    else "Retrieved evidence confidence is below the configured threshold."
+                ),
             }
             await self._emit(
                 ProgressEventType.CROP_SELECTION_REQUIRED,

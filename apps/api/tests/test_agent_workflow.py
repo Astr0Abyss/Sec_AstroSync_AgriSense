@@ -207,6 +207,10 @@ async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow(
     assert waiting["status"] == "waiting_for_input"
     assert "crop_selection_required" in first_events
     assert first_events[-1] == "input.required"
+    assert len(waiting["safe_output"]["crops"]) == 3
+    assert waiting["safe_output"]["crops"][0]["score_breakdown"]
+    assert waiting["safe_output"]["weather"]["temperature_c"]
+    assert waiting["safe_output"]["citations"][0]["source_title"]
     assert second_events[-2:] == ["completed", "run.completed"]
     milestones = first_events + second_events
     ordered = [

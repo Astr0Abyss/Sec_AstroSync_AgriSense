@@ -2,7 +2,7 @@
 
 This inventory lists the intentional, non-ignored repository files through the
 Phase 3 RAG/memory foundation, location/weather APIs, deterministic engines,
-and the Tier 0 LangGraph backend pipeline.
+the Tier 0 LangGraph pipeline, and the integrated Next.js workflow.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -33,6 +33,7 @@ through `.gitignore`.
 - `apps/api/agrisense_api/api/router.py`
 - `apps/api/agrisense_api/api/routes/__init__.py`
 - `apps/api/agrisense_api/api/routes/agent.py`
+- `apps/api/agrisense_api/api/routes/conversations.py`
 - `apps/api/agrisense_api/api/routes/health.py`
 - `apps/api/agrisense_api/api/routes/location.py`
 - `apps/api/agrisense_api/api/routes/weather.py`
@@ -82,6 +83,7 @@ through `.gitignore`.
 - `apps/api/agrisense_api/schemas/__init__.py`
 - `apps/api/agrisense_api/schemas/agent.py`
 - `apps/api/agrisense_api/schemas/common.py`
+- `apps/api/agrisense_api/schemas/conversation.py`
 - `apps/api/agrisense_api/schemas/intake.py`
 - `apps/api/agrisense_api/schemas/location.py`
 - `apps/api/agrisense_api/schemas/weather.py`
@@ -109,9 +111,11 @@ through `.gitignore`.
 - `apps/api/tests/support/__init__.py`
 - `apps/api/tests/support/tracing.py`
 - `apps/api/tests/support/crop_engines.py`
+- `apps/api/tests/support/local_demo_app.py`
 - `apps/api/tests/support/tier0.py`
 - `apps/api/tests/test_agent_workflow.py`
 - `apps/api/tests/test_config.py`
+- `apps/api/tests/test_conversations.py`
 - `apps/api/tests/test_crop_ranking_engine.py`
 - `apps/api/tests/test_cors.py`
 - `apps/api/tests/test_database_url.py`
@@ -121,6 +125,7 @@ through `.gitignore`.
 - `apps/api/tests/test_intake.py`
 - `apps/api/tests/test_intent_routing.py`
 - `apps/api/tests/test_location.py`
+- `apps/api/tests/test_local_tier0_e2e.py`
 - `apps/api/tests/test_memory_repository.py`
 - `apps/api/tests/test_model_routing.py`
 - `apps/api/tests/test_calendar_engine.py`
@@ -130,6 +135,7 @@ through `.gitignore`.
 - `apps/api/tests/test_real_deterministic_engines.py`
 - `apps/api/tests/test_real_langgraph_checkpoint.py`
 - `apps/api/tests/test_real_memory_repository.py`
+- `apps/api/tests/test_real_rag_retrieval.py`
 - `apps/api/tests/test_real_tier0_persistence.py`
 - `apps/api/tests/test_weather.py`
 - `apps/api/tests/test_weather_risk_engine.py`
@@ -145,6 +151,28 @@ through `.gitignore`.
 - `apps/web/app/globals.css`
 - `apps/web/app/layout.tsx`
 - `apps/web/app/page.tsx`
+- `apps/web/app/error.tsx`
+- `apps/web/app/loading.tsx`
+- `apps/web/app/not-found.tsx`
+- `apps/web/app/conversation/page.tsx`
+- `apps/web/app/recommendations/page.tsx`
+- `apps/web/app/plans/[planId]/page.tsx`
+- `apps/web/app/traces/[runId]/page.tsx`
+- `apps/web/app/system/page.tsx`
+- `apps/web/components/app-shell.tsx`
+- `apps/web/components/fixture-notice.tsx`
+- `apps/web/components/page-header.tsx`
+- `apps/web/components/chat/intake-chat.tsx`
+- `apps/web/components/crops/crop-comparison.tsx`
+- `apps/web/components/calendar/season-calendar.tsx`
+- `apps/web/components/finance/financial-projection.tsx`
+- `apps/web/components/trace/agent-trace.tsx`
+- `apps/web/components/system/system-status.tsx`
+- `apps/web/components/states/state-gallery.tsx`
+- `apps/web/components/states/state-panel.tsx`
+- `apps/web/lib/mock-fixtures.ts`
+- `apps/web/lib/agent-api.ts`
+- `apps/web/lib/use-sse-progress.ts`
 
 ## Shared contracts
 
