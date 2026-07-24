@@ -625,6 +625,84 @@ async def test_intake_provider_outage_returns_targeted_follow_up() -> None:
     assert "authorization" not in serialized.casefold()
 
 
+async def test_negated_only_season_asks_for_target_season() -> None:
+    primary = ScriptedModelProvider(
+        "primary",
+        intake_payload={"target_season": "Kharif 2"},
+    )
+    async with _agent_client(primary=primary) as (client, _, _, _):
+        payload = {
+            "conversation_id": _conversation_id(client),
+            "message": "I do not want winter crops.",
+            "reply_to_field": "target_season",
+            "intake": {
+                "location": "Rangpur",
+                "farm_size": {"value": 1, "unit": "acre"},
+                "soil_type": "loam",
+                "water_availability": "reliable",
+                "budget": 300000,
+            },
+        }
+        run_id, events, _ = await _create_and_stream(client, payload)
+        run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert events[-1] == "input.required"
+    assert run["safe_output"]["requested_field"] == "target_season"
+    assert run["safe_output"]["missing_fields"] == ["target_season"]
+    assert run["safe_output"]["collected_intake"]["target_season"] is None
+
+
+@pytest.mark.parametrize(
+    ("message", "confirmed_season", "expected_season"),
+    [
+        ("I want winter crops", None, "Rabi"),
+        ("I do not want winter crops", None, None),
+        ("I don't want Aman", None, None),
+        ("Avoid Aus crops", None, None),
+        ("Not winter, I want Aman", None, "Kharif 2"),
+        ("I want winter crops", "Kharif 1", "Kharif 1"),
+    ],
+)
+async def test_season_mentions_through_agent_intake_route(
+    message: str,
+    confirmed_season: str | None,
+    expected_season: str | None,
+) -> None:
+    async with _agent_client() as (client, _, _, _):
+        intake = {"target_season": confirmed_season} if confirmed_season else {}
+        payload = {
+            "conversation_id": _conversation_id(client),
+            "message": message,
+            "intake": intake,
+        }
+        run_id, events, _ = await _create_and_stream(client, payload)
+        run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert events[-1] == "input.required"
+    assert run["safe_output"]["collected_intake"]["target_season"] == expected_season
+
+
+async def test_positive_complete_intake_asks_only_for_farm_size() -> None:
+    async with _agent_client() as (client, _, _, _):
+        payload = {
+            "conversation_id": _conversation_id(client),
+            "message": "I want winter crops.",
+            "intake": {
+                "location": "Rangpur",
+                "soil_type": "loam",
+                "water_availability": "reliable",
+                "budget": 300000,
+            },
+        }
+        run_id, events, _ = await _create_and_stream(client, payload)
+        run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert events[-1] == "input.required"
+    assert run["safe_output"]["requested_field"] == "farm_size"
+    assert run["safe_output"]["missing_fields"] == ["farm_size"]
+    assert run["safe_output"]["collected_intake"]["target_season"] == "Rabi"
+
+
 async def test_final_openai_outage_preserves_verified_plan() -> None:
     primary = ScriptedModelProvider("primary", fail=retryable_timeout())
     fallback = ScriptedModelProvider("fallback", fail=retryable_timeout())

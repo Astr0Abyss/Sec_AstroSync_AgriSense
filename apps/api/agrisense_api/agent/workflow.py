@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from time import monotonic
 from typing import Any, Literal, cast
@@ -49,6 +50,7 @@ from agrisense_api.schemas.intake import (
     REQUIRED_INTAKE_FIELDS,
     FarmerIntake,
     RequiredIntakeField,
+    TargetSeason,
     normalize_soil_type,
     normalize_target_season,
     normalize_water_availability,
@@ -323,7 +325,8 @@ class Tier0Workflow:
 
         async def operation() -> NodeResult:
             current = FarmerIntake.model_validate(state.get("intake", {}))
-            current = _merge_explicit_season(current, state.get("message", ""))
+            season_mentions = _analyze_season_mentions(state.get("message", ""))
+            current = _apply_positive_season(current, season_mentions.positive_season)
             missing_before = detect_missing_fields(current)
             reply_to_field = _reply_to_field(state.get("reply_to_field"))
             if not missing_before or (
@@ -332,6 +335,18 @@ class Tier0Workflow:
                 return {
                     "intake": current.model_dump(mode="json"),
                     "intake_warning": None,
+                }
+            if (
+                reply_to_field == "target_season"
+                and season_mentions.has_negated_season
+                and season_mentions.positive_season is None
+            ):
+                return {
+                    "intake": current.model_dump(mode="json"),
+                    "intake_warning": (
+                        "That season was rejected, not selected. Please choose "
+                        "Rabi, Kharif 1, or Kharif 2."
+                    ),
                 }
             constrained = _merge_constrained_reply(
                 current,
@@ -364,7 +379,14 @@ class Tier0Workflow:
                         "Please use the example format below."
                     ),
                 }
-            merged = _merge_extracted_intake(current, extracted)
+            merged = _merge_extracted_intake(
+                current,
+                extracted,
+                block_target_season=(
+                    season_mentions.has_negated_season
+                    and season_mentions.positive_season is None
+                ),
+            )
             calls = [*state.get("model_calls", []), metadata.safe_dict()]
             return {
                 "intake": merged.model_dump(mode="json"),
@@ -1348,32 +1370,74 @@ def _merge_intake(base: FarmerIntake, newer: FarmerIntake) -> FarmerIntake:
 def _merge_extracted_intake(
     current: FarmerIntake,
     extraction: IntakeExtraction,
+    *,
+    block_target_season: bool = False,
 ) -> FarmerIntake:
     """Fill only missing fields that the model explicitly identified."""
     values = current.model_dump()
     extracted = extraction.intake.model_dump()
     for key in extraction.explicit_fields:
+        if key == "target_season" and block_target_season:
+            continue
         if values[key] is None and extracted[key] is not None:
             values[key] = extracted[key]
     return FarmerIntake.model_validate(values)
 
 
-def _merge_explicit_season(current: FarmerIntake, message: str) -> FarmerIntake:
-    """Preserve explicit Bangladesh season aliases before model extraction."""
-    if current.target_season is not None:
-        return current
-    normalized = re.sub(r"[^a-z0-9]+", " ", message.casefold()).strip()
-    patterns = (
-        (r"\b(kharif 2|kharif ii|aman|monsoon|rainy season)\b", "Kharif 2"),
-        (r"\b(kharif 1|kharif i|aus|pre monsoon)\b", "Kharif 1"),
-        (r"\b(rabi|winter|dry season|boro)\b", "Rabi"),
+@dataclass(frozen=True)
+class SeasonMentionAnalysis:
+    positive_season: TargetSeason | None
+    has_negated_season: bool
+
+
+_SEASON_ALIAS_PATTERN = re.compile(
+    r"\b(?:(?P<kharif_2>kharif[\s-]*(?:2|ii)|aman|monsoon|rainy[\s-]+season)"
+    r"|(?P<kharif_1>kharif[\s-]*(?:1|i)|aus|pre[\s-]*monsoon)"
+    r"|(?P<rabi>rabi|winter|dry[\s-]+season|boro))\b",
+    re.IGNORECASE,
+)
+_SEASON_REJECTION_PATTERN = re.compile(
+    r"(?:\bno\b|\bnot\b|\bnever\b|\bdo\s+not\s+want\b|"
+    r"\bdon['’]?t\s+want\b|\bdont\s+want\b|\bavoid\b|"
+    r"\bexclud(?:e|ing)\b|\bwithout\b)"
+    r"(?:\s+\w+){0,3}\s*$",
+    re.IGNORECASE,
+)
+_SEASON_CLAUSE_BOUNDARY = re.compile(r"[,.;:!?]|\bbut\b", re.IGNORECASE)
+
+
+def _analyze_season_mentions(message: str) -> SeasonMentionAnalysis:
+    """Return the first positive season and whether any season was rejected."""
+    message = message.replace("\u2019", "'")
+    positive: TargetSeason | None = None
+    has_negated = False
+    for match in _SEASON_ALIAS_PATTERN.finditer(message):
+        prefix = message[: match.start()]
+        boundaries = list(_SEASON_CLAUSE_BOUNDARY.finditer(prefix))
+        clause_prefix = prefix[boundaries[-1].end() :] if boundaries else prefix
+        if _SEASON_REJECTION_PATTERN.search(clause_prefix):
+            has_negated = True
+            continue
+        if positive is None:
+            alias = "Kharif 2" if match.lastgroup == "kharif_2" else (
+                "Kharif 1" if match.lastgroup == "kharif_1" else "Rabi"
+            )
+            positive = normalize_target_season(alias)
+    return SeasonMentionAnalysis(
+        positive_season=positive,
+        has_negated_season=has_negated,
     )
-    for pattern, season in patterns:
-        if re.search(pattern, normalized):
-            values = current.model_dump()
-            values["target_season"] = normalize_target_season(season)
-            return FarmerIntake.model_validate(values)
-    return current
+
+
+def _apply_positive_season(
+    current: FarmerIntake,
+    positive_season: TargetSeason | None,
+) -> FarmerIntake:
+    if current.target_season is not None or positive_season is None:
+        return current
+    values = current.model_dump()
+    values["target_season"] = positive_season
+    return FarmerIntake.model_validate(values)
 
 
 def _reply_to_field(value: object) -> RequiredIntakeField | None:
@@ -1422,6 +1486,9 @@ def _intake_prompt(
         "Extract explicitly stated farmer facts from a short, possibly vague or colloquial "
         "Bangladesh farming message into the supplied JSON schema. "
         "Never guess missing values. Keep absent values null. "
+        "A rejected or negated season is not the selected season. For example, "
+        "'I do not want winter crops' must leave target_season null. Never infer a "
+        "different season from a rejected season. "
         "Set explicit_fields to exactly the field names supported by the message. "
         "Do not repeat a field in explicit_fields when its value is absent. "
         "Understand common expressions such as one lakh BDT, bigha, tube-well irrigation, "
