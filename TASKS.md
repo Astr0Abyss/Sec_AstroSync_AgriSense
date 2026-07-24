@@ -4,8 +4,8 @@ Status legend: `[ ]` not started, `[-]` in progress, `[x]` complete, `[!]` block
 
 Phase 1 is complete. On 24 July 2026 the approved Neon development database
 was migrated through `20260724_0002` for the Phase 3 RAG/memory foundation.
-The Tier 0 backend and frontend are integrated on
-`integration/tier0-complete`. Production was not accessed or changed.
+The Tier 0 backend and frontend are integrated and final acceptance is verified
+on `test/tier0-acceptance`. Production was not accessed or changed.
 
 ## Phase 0 — Confirm foundations
 
@@ -86,7 +86,8 @@ The Tier 0 backend and frontend are integrated on
 - [x] Implement typed vector retrieval with crop, topic, status, and top-k filters
 - [x] Preserve source, year, unit, validation, location, and citation metadata
 - [x] Verify filtered pgvector retrieval with a real development smoke test
-- [ ] Add 20-query retrieval evaluation set
+- [x] Add and pass the 20-query real semantic retrieval evaluation set against
+  approved Neon development with 1536-dimensional OpenAI query embeddings
 - [x] Add threshold-based low-confidence warning behavior
 
 ## Phase 4 — External tools and deterministic engines
@@ -203,6 +204,8 @@ The Tier 0 backend and frontend are integrated on
 ## Phase 8 — Judging readiness
 
 - [x] Complete all local and Neon development Tier 0 acceptance tests
+- [x] Record the final farmer-journey, RAG, finance, refresh, trace, security,
+  and real-versus-mocked evidence in `docs/TIER0_ACCEPTANCE_REPORT.md`
 - [ ] Add bdapps CaaS sandbox only after Tier 0 is stable
 - [ ] Finish README real-vs-mock table
 - [ ] Prepare four-minute demo

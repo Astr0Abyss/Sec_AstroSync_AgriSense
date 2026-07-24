@@ -113,6 +113,7 @@ through `.gitignore`.
 - `apps/api/tests/support/crop_engines.py`
 - `apps/api/tests/support/local_demo_app.py`
 - `apps/api/tests/support/tier0.py`
+- `apps/api/tests/fixtures/rag_evaluation_cases.json`
 - `apps/api/tests/test_agent_workflow.py`
 - `apps/api/tests/test_frontend_api_contract.py`
 - `apps/api/tests/test_config.py`
@@ -233,6 +234,7 @@ through `.gitignore`.
 - `docs/15_DEMO_SUBMISSION_PLAN.md`
 - `docs/16_SECURITY_PRIVACY.md`
 - `docs/17_TIER1_TIER2_BACKLOG.md`
+- `docs/TIER0_ACCEPTANCE_REPORT.md`
 
 ## Sanitized references
 

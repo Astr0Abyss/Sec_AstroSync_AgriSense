@@ -106,6 +106,9 @@ class Tier0TestServices:
         weather_failure: bool = False,
         rag_score: float = 0.92,
         ambiguous_location: bool = False,
+        empty_rag: bool = False,
+        rag_content: str = "Validated agronomic evidence for testing.",
+        rag_source_id: str | None = None,
     ) -> None:
         repository = InMemoryCropDataRepository(
             [
@@ -120,6 +123,9 @@ class Tier0TestServices:
         self.weather_failure = weather_failure
         self.rag_score = rag_score
         self.ambiguous_location = ambiguous_location
+        self.empty_rag = empty_rag
+        self.rag_content = rag_content
+        self.rag_source_id = rag_source_id
         self.calls: list[str] = []
 
     async def search_locations(self, location_text: str) -> list[LocationCandidate]:
@@ -165,6 +171,8 @@ class Tier0TestServices:
     ) -> list[RagRetrievalResult]:
         del query, top_k
         self.calls.append("rag")
+        if self.empty_rag:
+            return []
         selected = crop_id or "wheat"
         return [
             RagRetrievalResult(
@@ -172,9 +180,9 @@ class Tier0TestServices:
                 crop_id=selected,
                 crop=selected.title(),
                 topic="calendar",
-                content="Validated agronomic evidence for testing.",
+                content=self.rag_content,
                 similarity_score=self.rag_score,
-                source_ids=[f"src-{selected}"],
+                source_ids=[self.rag_source_id or f"src-{selected}"],
                 source_title="Validated crop guide",
                 organization="BARI",
                 source_url="https://example.invalid/source",

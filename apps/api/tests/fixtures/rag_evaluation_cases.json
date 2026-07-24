@@ -1,0 +1,122 @@
+[
+  {
+    "query": "What fertilizer guidance is available for Aman rice?",
+    "crop_id": "aman-rice",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0001"
+  },
+  {
+    "query": "When should Aman rice be transplanted and harvested?",
+    "crop_id": "aman-rice",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0002"
+  },
+  {
+    "query": "What is the expected Aman rice yield per acre?",
+    "crop_id": "aman-rice",
+    "topic": "yield",
+    "expected_chunk_id": "chunk-0003"
+  },
+  {
+    "query": "What fertilizer guidance is available for Aus rice?",
+    "crop_id": "aus-rice",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0007"
+  },
+  {
+    "query": "When should Aus rice be sown and harvested?",
+    "crop_id": "aus-rice",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0008"
+  },
+  {
+    "query": "What weather and water context matters for Aus rice?",
+    "crop_id": "aus-rice",
+    "topic": "weather_context",
+    "expected_chunk_id": "chunk-0012"
+  },
+  {
+    "query": "What fertilizer guidance is available for Boro rice?",
+    "crop_id": "boro-rice",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0013"
+  },
+  {
+    "query": "When should Boro rice be planted and harvested?",
+    "crop_id": "boro-rice",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0014"
+  },
+  {
+    "query": "What weather and irrigation context matters for Boro rice?",
+    "crop_id": "boro-rice",
+    "topic": "weather_context",
+    "expected_chunk_id": "chunk-0018"
+  },
+  {
+    "query": "What fertilizer rates are documented for maize?",
+    "crop_id": "maize",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0019"
+  },
+  {
+    "query": "When should maize be planted and harvested?",
+    "crop_id": "maize",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0020"
+  },
+  {
+    "query": "What is the expected maize yield per acre?",
+    "crop_id": "maize",
+    "topic": "yield",
+    "expected_chunk_id": "chunk-0021"
+  },
+  {
+    "query": "What fertilizer guidance is documented for mustard?",
+    "crop_id": "mustard",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0025"
+  },
+  {
+    "query": "When should mustard be planted and harvested?",
+    "crop_id": "mustard",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0026"
+  },
+  {
+    "query": "What weather context affects mustard cultivation?",
+    "crop_id": "mustard",
+    "topic": "weather_context",
+    "expected_chunk_id": "chunk-0030"
+  },
+  {
+    "query": "What fertilizer guidance is documented for potato?",
+    "crop_id": "potato",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0031"
+  },
+  {
+    "query": "When should potato be planted and harvested?",
+    "crop_id": "potato",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0032"
+  },
+  {
+    "query": "What is the expected potato yield per acre?",
+    "crop_id": "potato",
+    "topic": "yield",
+    "expected_chunk_id": "chunk-0033"
+  },
+  {
+    "query": "What fertilizer guidance is documented for wheat?",
+    "crop_id": "wheat",
+    "topic": "fertilizer",
+    "expected_chunk_id": "chunk-0037"
+  },
+  {
+    "query": "When should wheat be planted and harvested?",
+    "crop_id": "wheat",
+    "topic": "calendar",
+    "expected_chunk_id": "chunk-0038"
+  }
+]

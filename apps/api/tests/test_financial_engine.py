@@ -56,6 +56,52 @@ async def test_hectare_normalizes_to_one_acre() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("farm_size", "unit", "expected_acres", "expected_cost"),
+    [
+        (Decimal("1"), AreaUnit.BIGHA, Decimal("0.3306"), Decimal("330.58")),
+        (Decimal("100"), AreaUnit.DECIMAL, Decimal("1.0000"), Decimal("1000.00")),
+    ],
+)
+async def test_bigha_and_decimal_normalize_to_acres(
+    farm_size: Decimal,
+    unit: AreaUnit,
+    expected_acres: Decimal,
+    expected_cost: Decimal,
+) -> None:
+    engine = DeterministicFinancialEngine(
+        InMemoryCropDataRepository([crop_bundle("wheat")])
+    )
+
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=farm_size,
+            farm_size_unit=unit,
+        )
+    )
+
+    assert result.normalized_area_acres == expected_acres
+    assert result.total_cost_bdt == expected_cost
+
+
+@pytest.mark.asyncio
+async def test_identical_inputs_return_identical_financial_results() -> None:
+    repository = InMemoryCropDataRepository([crop_bundle("wheat")])
+    engine = DeterministicFinancialEngine(repository)
+    request = FinanceRequest(
+        crop_id="wheat",
+        farm_size=Decimal("2.5"),
+        farm_size_unit=AreaUnit.ACRE,
+    )
+
+    first = await engine.calculate(request)
+    second = await engine.calculate(request)
+
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+
+
+@pytest.mark.asyncio
 async def test_missing_structured_value_blocks_calculation() -> None:
     crop = crop_bundle("wheat")
     assert crop.expected_yield is not None

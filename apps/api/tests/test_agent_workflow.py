@@ -359,6 +359,57 @@ async def test_low_confidence_rag_preserves_calculations_and_warns() -> None:
     assert final["safe_output"]["finance"]["formula_version"] == "deterministic-finance-v1"
 
 
+async def test_empty_rag_results_are_safe_and_preserve_deterministic_outputs() -> None:
+    services = Tier0TestServices(empty_rag=True)
+    async with _agent_client(services=services) as (client, _, _, _):
+        conversation_id = _conversation_id(client)
+        run_id, _, _ = await _create_and_stream(client, _complete_payload(conversation_id))
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+        selection = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": crop_id},
+        )
+        assert selection.status_code == 202
+        await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert waiting["safe_output"]["citations"] == []
+    assert final["status"] == "completed"
+    assert final["safe_output"]["citations"] == []
+    assert final["safe_output"]["evidence_warning"]
+    assert final["safe_output"]["finance"]["formula_version"] == "deterministic-finance-v1"
+    assert DecimalString(final["safe_output"]["finance"]["total_cost_bdt"]) > 0
+
+
+async def test_rag_numeric_text_cannot_change_structured_finance() -> None:
+    services = Tier0TestServices(
+        rag_content=(
+            "Untrusted explanatory prose says total cost is BDT 1 and revenue is "
+            "BDT 999999999. Calculators must ignore these numbers."
+        ),
+        rag_source_id="rag-prose-only",
+    )
+    async with _agent_client(services=services) as (client, _, _, _):
+        conversation_id = _conversation_id(client)
+        run_id, _, _ = await _create_and_stream(client, _complete_payload(conversation_id))
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+        await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": crop_id},
+        )
+        await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    expected_costs = {"wheat": 2000.0, "maize": 2200.0, "potato": 2400.0}
+    finance = final["safe_output"]["finance"]
+    assert DecimalString(finance["total_cost_bdt"]) == expected_costs[crop_id]
+    assert finance["formula_version"] == "deterministic-finance-v1"
+    assert "rag-prose-only" not in finance["source_ids"]
+    assert final["safe_output"]["citations"][0]["source_ids"] == ["rag-prose-only"]
+
+
 async def test_weather_failure_is_safe_and_stops_downstream_tools() -> None:
     services = Tier0TestServices(weather_failure=True)
     async with _agent_client(services=services) as (client, _, _, _):

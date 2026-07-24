@@ -127,6 +127,10 @@ The real-database, memory, checkpointer, deterministic-engine, and Tier 0
 persistence tests skip automatically when approved Neon development URLs are
 absent. Development integration fixtures and checkpoints are deleted after
 verification.
+`tests/fixtures/rag_evaluation_cases.json` provides the 20-query acceptance
+set. Its opt-in test uses real OpenAI query embeddings and approved Neon
+development retrieval, requires every expected filtered chunk to meet
+`RAG_MIN_SIMILARITY`, and verifies complete citation metadata.
 The location/weather suites mock both public providers. Their combined live
 smoke test is opt-in with `AGRISENSE_RUN_LIVE_TESTS=1`.
 
