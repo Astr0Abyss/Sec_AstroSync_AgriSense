@@ -19,18 +19,24 @@ reported as implemented.
 flowchart LR
     U["Farmer / judge"] --> WEB["Next.js web foundation<br/>COMPLETE"]
     WEB -->|"GET /health and /ready"| API["FastAPI foundation<br/>COMPLETE"]
+    API -.->|"progress SSE"| SSE["Safe workflow progress<br/>PLANNED"]
+    SSE -.-> WEB
     API --> DB["Async SQLAlchemy + Neon boundary<br/>FOUNDATION"]
     DB --> MIG["Alembic 18-table proposal<br/>COMPLETE / unapplied"]
 
-    API -.-> GRAPH["LangGraph supervisor<br/>PLANNED"]
+    API -.-> ROUTER["Deterministic-first intent router<br/>PLANNED"]
+    ROUTER -.-> GRAPH["Controlled LangGraph workflow<br/>PLANNED"]
+    GRAPH -.-> NODES["Specialized workflow nodes<br/>PLANNED"]
+    NODES -.-> REGISTRY["Internal Python tool registry<br/>PLANNED"]
     GRAPH -.-> MEMORY["Checkpoint + farmer memory<br/>FOUNDATION"]
-    GRAPH -.-> RAG["Agricultural RAG<br/>FOUNDATION"]
-    GRAPH -.-> GEO["Nominatim location tool<br/>PLANNED"]
-    GRAPH -.-> WEATHER["Open-Meteo weather tool<br/>PLANNED"]
-    GRAPH -.-> CROP["Deterministic crop ranking<br/>PLANNED"]
-    GRAPH -.-> PLAN["Deterministic season planning<br/>PLANNED"]
-    GRAPH -.-> FIN["Deterministic finance engine<br/>PLANNED"]
+    REGISTRY -.-> RAG["Agricultural RAG<br/>FOUNDATION"]
+    REGISTRY -.-> GEO["Nominatim location tool<br/>PLANNED"]
+    REGISTRY -.-> WEATHER["Open-Meteo weather tool<br/>PLANNED"]
+    REGISTRY -.-> CROP["Deterministic crop ranking<br/>PLANNED"]
+    REGISTRY -.-> PLAN["Deterministic calendar tool<br/>PLANNED"]
+    REGISTRY -.-> FIN["Deterministic finance engine<br/>PLANNED"]
     GRAPH -.-> TRACE["Safe agent trace<br/>FOUNDATION"]
+    GRAPH -.-> LS["Optional LangSmith debugging<br/>PLANNED"]
 
     API -.-> BD["bdapps CaaS<br/>DEFERRED"]
     API -.-> DISEASE["Disease detection<br/>DEFERRED"]
@@ -69,8 +75,12 @@ weather/location services, bdapps, or production infrastructure.
 | Crop ranking | **FOUNDATION** | `crop_recommendations` model/migration, `docs/07_TOOL_SPECIFICATIONS.md` | Output persistence exists in the proposed schema; the deterministic scorer and source-backed crop profiles are planned. |
 | Finance | **FOUNDATION** | `financial_projections` model/migration, `docs/08_FINANCIAL_ENGINE_SPEC.md` | Projection persistence and formula specification exist; deterministic Decimal calculations are planned. |
 | Season planning | **FOUNDATION** | `season_plans` and `season_activities` models/migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Plan/activity persistence exists; the deterministic date engine and sourced activity templates are planned. |
-| LangGraph | **PLANNED** | `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `TASKS.md` | One controlled `StateGraph`, typed state, interrupts, retries, limits, and persistence are designed but absent from application code. |
+| SSE progress stream | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/09_API_CONTRACT.md`, `TASKS.md` | FastAPI-to-Next.js progress for intake, weather, RAG, ranking, finance, season plan, completion, and failure; no WebSocket transport is planned. |
+| Intent router | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Lightweight routing for intake, recommendations, crop selection, season plan, and follow-up. Deterministic state/action rules run first; an LLM is used only when intent remains unclear. |
+| Internal Python tool registry | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/07_TOOL_SPECIFICATIONS.md` | Typed registry for geocode, weather, RAG, crop ranking, finance, and calendar tools. Internal MCP is deferred. |
+| LangGraph | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `TASKS.md` | One controlled `StateGraph` with specialized nodes, typed state, interrupts, retries, limits, and persistence; no autonomous agent swarm. |
 | Agent trace | **FOUNDATION** | `agent_runs` and `agent_steps` models/migration, shared trace statuses, `docs/10_FRONTEND_UX_TRACE.md` | Trace storage/status contracts exist; graph/tool event capture, APIs, sanitization integration, and UI panel are planned. |
+| LangSmith | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md` | Optional developer debugging only. It does not replace the application-owned judge trace and must not receive secrets or unnecessary farmer data. |
 | bdapps | **DEFERRED** | `pending_confirmations` and `payment_transactions` models/migration, `docs/09_API_CONTRACT.md` | Persistence is only a safe future boundary. No quote, confirmation, debit, provider call, or payment endpoint exists. |
 | Disease detection | **DEFERRED** | `docs/17_TIER1_TIER2_BACKLOG.md` | Pest/disease risk is Tier 1; image disease detection is Tier 2. No model, upload route, image store, or UI exists. |
 
@@ -114,6 +124,33 @@ contains no HNSW index, and has explicit table downgrades.
 | Season plan, finance, source, and trace routes | **PLANNED** | Contract only. |
 | Payment quote/confirm/status routes | **DEFERRED** | Reserved until Tier 0 passes. |
 | Disease/image routes | **DEFERRED** | Not part of the Tier 0 API contract. |
+
+## Architecture decision status
+
+### Retained direction
+
+| Decision | Repository status |
+|---|---|
+| Next.js application on Vercel | Next.js **COMPLETE**; Vercel deployment **PLANNED** |
+| FastAPI application on the VPS | FastAPI **COMPLETE**; VPS deployment **PLANNED** |
+| Neon PostgreSQL with `pgvector` | Database and vector schema **FOUNDATION** |
+| Postgres-backed LangGraph checkpoints and memory | Relational memory schema **FOUNDATION**; checkpointer **PLANNED** |
+| Deterministic weather, crop ranking, finance, and calendar tools | Tool contracts/schema boundaries **FOUNDATION**; implementations **PLANNED** |
+| Controlled LangGraph workflow | **PLANNED**; autonomous multi-agent swarm **DEFERRED** |
+| Judge-visible trace through DB, API, and UI | DB schema **FOUNDATION**; trace capture/API/UI **PLANNED** |
+
+### Deferred architecture
+
+| Decision | Status | Reason |
+|---|---|---|
+| Redis | **DEFERRED** | PostgreSQL owns Tier 0 checkpoints, memory, data, and RAG. |
+| MCP for internal tools | **DEFERRED** | A typed in-process Python registry is the planned boundary. |
+| Clerk / NextAuth | **DEFERRED** | Authentication is not required for the bounded Tier 0 demo flow. |
+| Celery / Dramatiq | **DEFERRED** | No separate background-job system is justified yet. |
+| Prometheus / Grafana | **DEFERRED** | Application logging and traces are the current observability boundary. |
+| WebSockets | **DEFERRED** | One-way workflow progress uses planned SSE plus normal HTTP actions. |
+| Separate vector database | **DEFERRED** | Neon `pgvector` remains the single retrieval store. |
+| Autonomous multi-agent swarm | **DEFERRED** | One controlled LangGraph workflow with specialized nodes is required. |
 
 ## Tests required after changing each feature
 

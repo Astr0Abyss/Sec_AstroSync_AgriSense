@@ -4,31 +4,123 @@
 
 ```mermaid
 flowchart LR
-    U[Farmer / Judge] --> W[Next.js Web App\nBengali / English]
-    W -->|HTTPS + SSE| API[FastAPI API on VPS\nNginx + systemd]
+    U[Farmer / Judge] --> W[Next.js Web App\nVercel]
+    W -->|HTTPS + planned SSE| API[FastAPI API\nVPS + Nginx + systemd]
 
-    API --> G[LangGraph Supervisor]
+    API --> IR[Intent Router\nDeterministic first]
+    IR -->|Known intent| G[Controlled LangGraph Workflow]
+    IR -->|Unclear intent only| LLM[Configured LLM Provider]
+    LLM -->|Resolved intent| G
+    G -.->|Structured extraction + explanation| LLM
+
     G --> M[Postgres Checkpointer\nThread Memory]
     G --> L[Long-term Farmer Memory\nNeon Relational Tables]
-    G --> T[Tool Layer]
+    G --> N[Specialized Workflow Nodes]
+    N --> T[Internal Python Tool Registry]
 
     T --> GEO[Geocoding Tool]
     T --> WX[Open-Meteo Weather]
-    T --> SOIL[SoilGrids Optional]
     T --> RAG[RAG Retriever\nNeon pgvector]
     T --> CROP[Deterministic Crop Ranker]
     T --> FIN[Deterministic Finance Engine]
-    T --> PLAN[Deterministic Season Planner]
+    T --> PLAN[Deterministic Calendar Tool]
 
-    G --> LLM[Provider Router]
-    LLM --> OAI[GPT-5.6 Sol\nProduction Primary]
-    LLM --> GEM[Gemini 3.5 Flash\nOptional Fallback]
-    LLM --> GLM[GLM-5.2 NVIDIA\nDevelopment / Emergency]
-
-    API --> TRACE[Agent Runs + Safe Trace]
+    API --> TRACE[Judge-visible Trace\nDB + API + UI]
+    G -.-> LS[Optional LangSmith\nDeveloper debugging only]
     API --> DB[(Neon PostgreSQL)]
     API --> BD[bdapps CaaS Sandbox\nAfter Tier 0]
 ```
+
+## Architecture decision register
+
+### Keep
+
+- Next.js remains the farmer/judge web application and is planned for Vercel.
+- FastAPI remains the backend API and is planned for the VPS behind Nginx and
+  systemd.
+- Neon PostgreSQL remains the single database for relational application data,
+  `pgvector` retrieval, and Postgres-backed LangGraph checkpoints/memory.
+- Weather, crop ranking, finance, and calendar calculations remain
+  deterministic Python tools. The LLM does not own factual API observations,
+  scoring, arithmetic, or date calculations.
+- Orchestration remains one controlled LangGraph workflow with specialized
+  nodes, not an autonomous agent swarm.
+
+### Planned
+
+#### Server-Sent Events
+
+FastAPI will stream safe progress events to Next.js for:
+
+1. collecting farmer information
+2. fetching weather
+3. RAG search
+4. crop ranking
+5. finance
+6. season plan
+7. completed
+8. failed
+
+SSE is one-way progress delivery. Commands and farmer responses continue to
+use normal HTTP requests. Event payloads must contain safe summaries and
+identifiers, never private chain-of-thought, prompts, credentials, database
+URLs, or authorization data.
+
+#### Intent routing
+
+A lightweight LangGraph intent router will choose among:
+
+- continue intake
+- recommendations
+- crop selection
+- season plan
+- follow-up question
+
+Routing is deterministic first, using current graph stage, required-field
+state, pending interrupt state, validated request shape, and explicit user
+actions. An LLM classifier is used only when those signals cannot resolve the
+intent. The router selects a controlled workflow path; it does not create
+autonomous agents.
+
+#### Internal tool registry and workflow nodes
+
+An internal Python registry will expose validated application tools for:
+
+- geocode
+- weather
+- RAG
+- crop ranking
+- finance
+- calendar
+
+Specialized LangGraph nodes call the registry through typed input/output
+contracts, timeouts, classified errors, retry rules, sanitized trace payloads,
+and deterministic fixtures. Internal tools remain ordinary Python
+capabilities; MCP is not required for them.
+
+#### Observability
+
+LangSmith may be enabled for developer debugging only and must remain optional.
+It is not the judge-facing trace and must not receive secrets or unnecessary
+farmer data. The authoritative judge-visible trace remains application-owned
+`agent_runs` and `agent_steps` records exposed through the trace API and UI.
+
+### Deferred
+
+The following are deliberately excluded until evidence shows they are needed
+and the governing scope is updated:
+
+- Redis
+- MCP for internal tools
+- Clerk or NextAuth
+- Celery or Dramatiq
+- Prometheus and Grafana
+- WebSockets
+- a separate vector database
+- an autonomous multi-agent swarm
+
+PostgreSQL, normal async request handling, SSE, and the controlled LangGraph
+workflow cover the Tier 0 architecture without these additions.
 
 ## Why this differs from the supplied conceptual diagram
 
@@ -50,11 +142,11 @@ The UI may describe capabilities as:
 
 Inside Tier 0, these are controlled LangGraph nodes/subgraphs. They share a typed state and cannot independently perform arbitrary actions.
 
-## Backend module layout
+## Planned backend module layout
 
 ```text
 apps/api/
-├── app/
+├── agrisense_api/
 │   ├── main.py
 │   ├── api/
 │   │   ├── health.py
@@ -105,7 +197,7 @@ apps/api/
 └── tests/
 ```
 
-## Frontend layout
+## Planned frontend layout
 
 ```text
 apps/web/
