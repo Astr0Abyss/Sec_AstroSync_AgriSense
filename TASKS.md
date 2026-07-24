@@ -72,9 +72,10 @@ been applied.
 
 ## Phase 3 — RAG foundation
 
-- [ ] Finalize six supported crops
-- [ ] Build source manifest
-- [ ] Collect focused official/public documents
+- [x] Finalize seven supported crops: Aman, Aus, Boro, maize, mustard, potato, and wheat
+- [x] Add the verified Phase 2 structured crop-data/RAG handoff under `data/phase2_crop_handoff/`
+- [x] Build the 27-entry source manifest
+- [x] Collect the permitted source bundle and link-only references
 - [ ] Implement PDF/text extraction
 - [ ] Implement cleanup and section-aware chunking
 - [ ] Add metadata validation

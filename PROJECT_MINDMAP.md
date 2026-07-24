@@ -54,6 +54,7 @@ weather/location services, bdapps, or production infrastructure.
 | `apps/web/` | **COMPLETE** | Next.js TypeScript App Router foundation with responsive status and placeholder views. |
 | `packages/shared/` | **COMPLETE** | Small stable TypeScript health, readiness, error, agent-status, and trace-status contracts. |
 | `data/rag/` | **FOUNDATION** | RAG source manifest and ignored raw/curated data boundaries; no ingestion pipeline or corpus is implemented. |
+| `data/phase2_crop_handoff/` | **COMPLETE** | Verified seven-crop structured dataset, source manifest, 42 explanatory RAG chunks, portable source bundle, validator, and tests. Database ingestion, embeddings, and retrieval remain Phase 3 work. |
 | `docs/` | **COMPLETE** | Architecture, Tier 0 acceptance, API, RAG, tools, finance, UX, testing, deployment, security, and backlog specifications. |
 | `.github/workflows/` | **COMPLETE** | Phase 1 backend and frontend CI checks. |
 | `scripts/` | **COMPLETE** | Local combined verification entry point. |
@@ -70,7 +71,7 @@ weather/location services, bdapps, or production infrastructure.
 | Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `alembic/env.py`, `alembic/versions/20260724_0001_initial_foundation.py` | Async runtime connection and reviewed 18-table migration proposal. The Neon development database is still at base; no migration is applied. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Stable Phase 1 health/readiness/error contracts; later application routes remain specifications. |
 | Memory | **FOUNDATION** | `db/models/entities.py`, initial migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `docs/04_DATABASE_RAG_MEMORY.md` | Conversation, summary, profile, and memory-fact tables exist in the proposal. Repositories and LangGraph checkpointing are not implemented. |
-| RAG | **FOUNDATION** | `data/rag/`, `rag_documents` and `rag_chunks` models/migration, `docs/05_RAG_PIPELINE_AND_DATA.md` | `vector(1536)` storage and source-data boundaries exist. Extraction, embeddings, ingestion, retrieval, citations, and evaluation are planned. |
+| RAG | **FOUNDATION** | `data/rag/`, `data/phase2_crop_handoff/`, `rag_documents` and `rag_chunks` models/migration, `docs/05_RAG_PIPELINE_AND_DATA.md` | A validated seven-crop handoff and 42 citation-bearing explanatory chunks now exist. Embeddings, database ingestion, retrieval, citations in generated answers, and evaluation are still planned. |
 | Weather / location | **FOUNDATION** | `weather_snapshots` model/migration, `docs/07_TOOL_SPECIFICATIONS.md`, `references/WEATHER_SOIL_API_REFERENCE.md` | Weather persistence is proposed. Nominatim geocoding, caching/rate limiting, and Open-Meteo calls are planned. |
 | Crop ranking | **FOUNDATION** | `crop_recommendations` model/migration, `docs/07_TOOL_SPECIFICATIONS.md` | Output persistence exists in the proposed schema; the deterministic scorer and source-backed crop profiles are planned. |
 | Finance | **FOUNDATION** | `financial_projections` model/migration, `docs/08_FINANCIAL_ENGINE_SPEC.md` | Projection persistence and formula specification exist; deterministic Decimal calculations are planned. |

@@ -82,6 +82,34 @@ through `.gitignore`.
 
 ## Data and repository scaffolding
 
+- `data/phase2_crop_handoff/data/crops/AgriSense_Crop_Data_Handoff.xlsx`
+- `data/phase2_crop_handoff/data/crops/crop_calendar.csv`
+- `data/phase2_crop_handoff/data/crops/crop_costs.csv`
+- `data/phase2_crop_handoff/data/crops/crop_master.csv`
+- `data/phase2_crop_handoff/data/crops/crop_requirements.csv`
+- `data/phase2_crop_handoff/data/crops/expected_yields.csv`
+- `data/phase2_crop_handoff/data/crops/fertilizer_schedule.csv`
+- `data/phase2_crop_handoff/data/crops/financial_projections.csv`
+- `data/phase2_crop_handoff/data/crops/irrigation_schedule.csv`
+- `data/phase2_crop_handoff/data/crops/market_price_assumptions.csv`
+- `data/phase2_crop_handoff/data/crops/normalized_crop_data.json`
+- `data/phase2_crop_handoff/data/crops/rag_ready_chunks.csv`
+- `data/phase2_crop_handoff/data/crops/rag_ready_chunks.jsonl`
+- `data/phase2_crop_handoff/data/crops/README.md`
+- `data/phase2_crop_handoff/data/crops/source_manifest.csv`
+- `data/phase2_crop_handoff/data/crops/validation_issues.csv`
+- `data/phase2_crop_handoff/data/crops/validation_report.md`
+- `data/phase2_crop_handoff/scripts/validate_crop_data.mjs`
+- `data/phase2_crop_handoff/tests/crop_data_validation.test.mjs`
+- `data/phase2_crop_handoff/sources/fertilizer_recommendation.csv`
+- `data/phase2_crop_handoff/sources/SPAS-Dataset-BD.xlsx`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Aman1.jpg`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Aus1.jpg`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Boro1.jpg`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Maize1.jpg`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Mustard1.jpg`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Potato1.jpg`
+- `data/phase2_crop_handoff/sources/calendars/images_crop_calender_Wheat1.jpg`
 - `data/rag/README.md`
 - `data/rag/curated/.gitkeep`
 - `data/rag/raw/.gitkeep`
