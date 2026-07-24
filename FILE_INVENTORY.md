@@ -166,9 +166,11 @@ through `.gitignore`.
 - `apps/web/components/trace/live-agent-trace.tsx`
 - `apps/web/components/system/system-status.tsx`
 - `apps/web/lib/agent-api.ts`
+- `apps/web/lib/conversation-session.ts`
 - `apps/web/vitest.config.ts`
 - `apps/web/tests/setup.ts`
 - `apps/web/tests/agent-api.test.ts`
+- `apps/web/tests/stream-resume.test.tsx`
 - `apps/web/tests/tier0-results.test.tsx`
 - `apps/web/tests/fixtures/tier0-results.ts`
 

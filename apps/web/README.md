@@ -58,3 +58,20 @@ evidence warning, waiting-for-input, selected, and completed states. Browser
 tests verify the existing API URLs, SSE parsing, three crop cards, score
 breakdowns, finance assumptions, dated calendar activities, citations, and the
 persisted trace ID.
+
+The SSE client validates the response content type, parses fragmented CRLF and
+multi-line frames, cancels and releases its reader on abort/unmount, and
+deduplicates canonical milestones and safe trace events during replay. On an
+interrupted or cleanly truncated connection it polls the authoritative run
+status before replaying the persisted event boundary, sends the last live
+sequence as `Last-Event-ID`, and exposes connecting, streaming, reconnecting,
+waiting, completed, and failed progress states. Navigation aborts whichever
+mutation, stream, or poll is active; a late mutation resolution cannot start
+work after unmount. A failed initial run request leaves the form available to
+retry against the already-created conversation.
+
+The live conversation route stores only the current conversation/run IDs,
+explicit structured intake, and planting date in versioned `sessionStorage`.
+A same-tab page refresh restores that bounded state and reconnects to the
+existing run. Raw request text, API keys, database settings, credentials,
+trace payloads, and server secrets are not stored in the browser session.

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 
 import {
@@ -15,6 +15,7 @@ import {
   type LocationCandidate,
   type LocationConfirmationSafeOutput,
   type ProgressEvent,
+  type ProgressEventType,
   type RankedCrop,
   type SeasonPlan,
   type WeatherEvidence,
@@ -23,9 +24,15 @@ import {
   confirmLocation,
   getAgentRun,
   getAgentTrace,
+  isAbortError,
   selectCrop,
   streamProgress,
+  waitForAgentRun,
 } from "@/lib/agent-api";
+import {
+  loadTier0Session,
+  saveTier0Session,
+} from "@/lib/conversation-session";
 
 type Message = {
   id: string;
@@ -52,10 +59,32 @@ const milestones = [
   "crop_selection_required",
   "season_plan_created",
   "finance_calculated",
+  "final_response_created",
   "completed",
 ] as const;
 
 const initialIntake: FarmerIntake = {};
+const uniqueProgressEvents = new Set<ProgressEventType>([
+  ...milestones,
+  "failed",
+  "crop_selection_required",
+]);
+const terminalProgressEvents = new Set<ProgressEventType>([
+  "input.required",
+  "completed",
+  "failed",
+  "run.completed",
+  "run.failed",
+]);
+
+type StreamState =
+  | "idle"
+  | "connecting"
+  | "streaming"
+  | "reconnecting"
+  | "waiting"
+  | "completed"
+  | "failed";
 
 function formatNumber(value: ApiDecimal | undefined | null): string {
   if (value === undefined || value === null || value === "") {
@@ -73,15 +102,40 @@ function formatBdt(value: ApiDecimal | undefined | null): string {
     : `BDT ${formatNumber(value)}`;
 }
 
-function eventKey(event: ProgressEvent): string {
-  return `${event.run_id}:${event.sequence}:${event.event}`;
+export function progressEventKey(event: ProgressEvent): string {
+  if (uniqueProgressEvents.has(event.event)) {
+    return `${event.run_id}:milestone:${event.event}`;
+  }
+  return `${event.run_id}:${event.event}:${event.name}:${event.status}`;
 }
 
-function mergeEvent(current: ProgressEvent[], event: ProgressEvent): ProgressEvent[] {
-  const key = eventKey(event);
-  return current.some((item) => eventKey(item) === key)
+export function mergeProgressEvent(
+  current: ProgressEvent[],
+  event: ProgressEvent,
+): ProgressEvent[] {
+  const key = progressEventKey(event);
+  return current.some((item) => progressEventKey(item) === key)
     ? current
     : [...current, event];
+}
+
+function streamStateForRun(run: AgentRun): StreamState {
+  if (run.status === "completed") return "completed";
+  if (run.status === "failed" || run.status === "cancelled") return "failed";
+  if (run.status === "waiting_for_input") return "waiting";
+  return "streaming";
+}
+
+function runErrorMessage(run: AgentRun): string | null {
+  if (run.status !== "failed" && run.status !== "cancelled") {
+    return null;
+  }
+  const safe = run.safe_output;
+  return (
+    run.error_message ||
+    ("message" in safe ? safe.message : null) ||
+    "The agent run failed safely."
+  );
 }
 
 function isLocationConfirmation(
@@ -163,6 +217,10 @@ export function IntakeChat() {
   const [trace, setTrace] = useState<AgentTrace | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [streamState, setStreamState] = useState<StreamState>("idle");
+  const activeStream = useRef<AbortController | null>(null);
+  const cropSelectionInFlight = useRef<string | null>(null);
 
   const output = run?.safe_output;
   const locationOutput = isLocationConfirmation(output) ? output : null;
@@ -182,31 +240,21 @@ export function IntakeChat() {
     [events],
   );
 
-  async function consumeAccepted(
-    accepted: { run_id: string; stream_url: string },
-  ): Promise<AgentRun> {
-    setRunId(accepted.run_id);
-    await streamProgress(accepted.stream_url, (event) => {
-      setEvents((current) => mergeEvent(current, event));
-    });
-    const currentRun = await getAgentRun(accepted.run_id);
-    setRun(currentRun);
-    setTrace(await getAgentTrace(accepted.run_id));
-    handleRunMessage(currentRun);
-    return currentRun;
-  }
-
-  function handleRunMessage(currentRun: AgentRun) {
+  const handleRunMessage = useCallback((currentRun: AgentRun) => {
     const safe = currentRun.safe_output;
     if ("message" in safe && safe.message) {
       setMessages((current) => {
-        const body = safe.message || "The run is waiting for your input.";
+        const boundary = "type" in safe ? safe.type : currentRun.status;
+        const messageId = `${currentRun.run_id}:advisor:${boundary}:${safe.message}`;
+        if (current.some((message) => message.id === messageId)) {
+          return current;
+        }
         return [
           ...current,
           {
-            id: `${currentRun.run_id}:advisor:${current.length}`,
+            id: messageId,
             sender: "advisor",
-            body,
+            body: safe.message,
           },
         ];
       });
@@ -214,24 +262,209 @@ export function IntakeChat() {
     setRequestedField(
       "requested_field" in safe ? safe.requested_field : null,
     );
+    setStreamState(streamStateForRun(currentRun));
+    setError(runErrorMessage(currentRun));
+  }, []);
+
+  useEffect(() => {
+    const stored = loadTier0Session();
+    const controller = new AbortController();
+    activeStream.current = controller;
+    void (async () => {
+      await Promise.resolve();
+      if (controller.signal.aborted) {
+        return;
+      }
+      setSessionReady(true);
+      if (!stored) {
+        return;
+      }
+      setConversationId(stored.conversation_id);
+      setRunId(stored.run_id);
+      setIntake(stored.intake);
+      setPlantingDate(stored.planting_date);
+      if (!stored.run_id) {
+        return;
+      }
+      setBusy(true);
+      setStreamState("reconnecting");
+      try {
+        let currentRun = await getAgentRun(stored.run_id!, controller.signal);
+        if (currentRun.status === "queued") {
+          setStreamState("streaming");
+          await streamProgress(
+            `/api/v1/agent/runs/${stored.run_id}/events`,
+            (event) => {
+              setEvents((current) => mergeProgressEvent(current, event));
+            },
+            { signal: controller.signal },
+          );
+          currentRun = await getAgentRun(stored.run_id!, controller.signal);
+        } else if (currentRun.status === "running") {
+          currentRun = await waitForAgentRun(stored.run_id!, {
+            signal: controller.signal,
+          });
+        }
+        if (
+          currentRun.status === "waiting_for_input" ||
+          currentRun.status === "completed" ||
+          currentRun.status === "failed" ||
+          currentRun.status === "cancelled"
+        ) {
+          await streamProgress(
+            `/api/v1/agent/runs/${stored.run_id}/events`,
+            (event) => {
+              setEvents((current) => mergeProgressEvent(current, event));
+            },
+            { signal: controller.signal },
+          );
+          currentRun = await getAgentRun(stored.run_id!, controller.signal);
+        }
+        setRun(currentRun);
+        setTrace(await getAgentTrace(stored.run_id!, controller.signal));
+        handleRunMessage(currentRun);
+      } catch (caught) {
+        if (!isAbortError(caught)) {
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "The saved conversation could not be restored.",
+          );
+          setStreamState("failed");
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setBusy(false);
+        }
+        if (activeStream.current === controller) {
+          activeStream.current = null;
+        }
+      }
+    })();
+
+    return () => {
+      controller.abort();
+      activeStream.current?.abort();
+      activeStream.current = null;
+    };
+  }, [handleRunMessage]);
+
+  useEffect(() => {
+    if (!sessionReady) {
+      return;
+    }
+    saveTier0Session({
+      version: 1,
+      conversation_id: conversationId,
+      run_id: runId,
+      intake,
+      planting_date: plantingDate,
+    });
+  }, [
+    conversationId,
+    intake,
+    plantingDate,
+    runId,
+    sessionReady,
+  ]);
+
+  async function consumeAccepted(
+    accepted: { run_id: string; stream_url: string },
+  ): Promise<AgentRun> {
+    activeStream.current?.abort();
+    const controller = new AbortController();
+    activeStream.current = controller;
+    setRunId(accepted.run_id);
+    setStreamState("connecting");
+    let streamFailure: unknown = null;
+    let reachedSemanticBoundary = false;
+    let lastLiveEventId: number | undefined;
+    const recordEvent = (event: ProgressEvent) => {
+      if (terminalProgressEvents.has(event.event)) {
+        reachedSemanticBoundary = true;
+      }
+      setEvents((current) => mergeProgressEvent(current, event));
+    };
+    const recordLiveEvent = (event: ProgressEvent) => {
+      lastLiveEventId =
+        lastLiveEventId === undefined
+          ? event.sequence
+          : Math.max(lastLiveEventId, event.sequence);
+      recordEvent(event);
+    };
+    try {
+      setStreamState("streaming");
+      await streamProgress(accepted.stream_url, recordLiveEvent, {
+        signal: controller.signal,
+      });
+    } catch (caught) {
+      if (isAbortError(caught)) {
+        throw caught;
+      }
+      streamFailure = caught;
+      setStreamState("reconnecting");
+    }
+
+    try {
+      let currentRun = await getAgentRun(accepted.run_id, controller.signal);
+      let replayAfterWait = false;
+      if (currentRun.status === "queued" || currentRun.status === "running") {
+        replayAfterWait = true;
+        currentRun = await waitForAgentRun(accepted.run_id, {
+          signal: controller.signal,
+        });
+      }
+      if (streamFailure || replayAfterWait || !reachedSemanticBoundary) {
+        await streamProgress(accepted.stream_url, recordEvent, {
+          lastEventId: lastLiveEventId,
+          signal: controller.signal,
+        });
+        currentRun = await getAgentRun(accepted.run_id, controller.signal);
+      }
+      setRun(currentRun);
+      setTrace(await getAgentTrace(accepted.run_id, controller.signal));
+      handleRunMessage(currentRun);
+      return currentRun;
+    } finally {
+      if (activeStream.current === controller) {
+        activeStream.current = null;
+      }
+    }
+  }
+
+  function beginActionRequest(): AbortController {
+    activeStream.current?.abort();
+    const controller = new AbortController();
+    activeStream.current = controller;
+    return controller;
   }
 
   async function beginOrContinue(message: string, nextIntake: FarmerIntake) {
+    const actionController = beginActionRequest();
     setBusy(true);
     setError(null);
     try {
-      const activeConversation = conversationId || (await createConversation());
+      const activeConversation =
+        conversationId || (await createConversation(actionController.signal));
+      if (actionController.signal.aborted) return;
       setConversationId(activeConversation);
       const accepted = await createAgentRun(
         activeConversation,
         message,
         nextIntake,
         plantingDate,
+        actionController.signal,
       );
+      if (actionController.signal.aborted) return;
       await consumeAccepted(accepted);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The request failed.");
+      if (!isAbortError(caught)) {
+        setError(caught instanceof Error ? caught.message : "The request failed.");
+      }
     } finally {
+      if (activeStream.current === actionController) {
+        activeStream.current = null;
+      }
       setBusy(false);
     }
   }
@@ -270,6 +503,7 @@ export function IntakeChat() {
 
   async function chooseLocation(candidate: LocationCandidate) {
     if (!conversationId) return;
+    const actionController = beginActionRequest();
     setBusy(true);
     setError(null);
     try {
@@ -281,16 +515,33 @@ export function IntakeChat() {
           body: `Use ${candidate.display_name}.`,
         },
       ]);
-      await consumeAccepted(await confirmLocation(conversationId, candidate));
+      const accepted = await confirmLocation(
+        conversationId,
+        candidate,
+        actionController.signal,
+      );
+      if (actionController.signal.aborted) return;
+      await consumeAccepted(accepted);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Location confirmation failed.");
+      if (!isAbortError(caught)) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "Location confirmation failed.",
+        );
+      }
     } finally {
+      if (activeStream.current === actionController) {
+        activeStream.current = null;
+      }
       setBusy(false);
     }
   }
 
   async function chooseCrop(crop: RankedCrop) {
-    if (!conversationId) return;
+    if (!conversationId || cropSelectionInFlight.current) return;
+    cropSelectionInFlight.current = crop.crop_id;
+    const actionController = beginActionRequest();
     setBusy(true);
     setError(null);
     try {
@@ -302,10 +553,24 @@ export function IntakeChat() {
           body: `Choose ${crop.crop}.`,
         },
       ]);
-      await consumeAccepted(await selectCrop(conversationId, crop.crop_id));
+      const accepted = await selectCrop(
+        conversationId,
+        crop.crop_id,
+        actionController.signal,
+      );
+      if (actionController.signal.aborted) return;
+      await consumeAccepted(accepted);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Crop selection failed.");
+      if (!isAbortError(caught)) {
+        setError(
+          caught instanceof Error ? caught.message : "Crop selection failed.",
+        );
+      }
     } finally {
+      if (activeStream.current === actionController) {
+        activeStream.current = null;
+      }
+      cropSelectionInFlight.current = null;
       setBusy(false);
     }
   }
@@ -320,7 +585,9 @@ export function IntakeChat() {
         stream_url: `/api/v1/agent/runs/${runId}/events`,
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Retry failed.");
+      if (!isAbortError(caught)) {
+        setError(caught instanceof Error ? caught.message : "Retry failed.");
+      }
     } finally {
       setBusy(false);
     }
@@ -363,7 +630,7 @@ export function IntakeChat() {
             ))}
           </div>
 
-          {!conversationId ? (
+          {!runId ? (
             <form className="tier0-start-form" onSubmit={submitInitial}>
               <label htmlFor="farm-request">Farm request</label>
               <textarea
@@ -536,7 +803,7 @@ export function IntakeChat() {
         </aside>
       </div>
 
-      <ProgressPanel events={events} active={busy} />
+      <ProgressPanel events={events} state={streamState} />
       {locationOutput ? (
         <LocationChoices
           candidates={locationOutput.candidates}
@@ -566,14 +833,32 @@ export function IntakeChat() {
 
 function ProgressPanel({
   events,
-  active,
+  state,
 }: {
   events: ProgressEvent[];
-  active: boolean;
+  state: StreamState;
 }) {
   const received = milestones.filter((name) =>
     events.some((event) => event.event === name),
   );
+  const failed = events.some((event) => event.event === "failed") || state === "failed";
+  const stateLabel: Record<StreamState, string> = {
+    idle: `${received.length} milestones`,
+    connecting: "Connecting",
+    streaming: "Streaming",
+    reconnecting: "Reconnecting",
+    waiting: "Waiting for farmer",
+    completed: "Completed",
+    failed: "Failed safely",
+  };
+  const stateTone =
+    state === "failed"
+      ? "failed"
+      : state === "connecting" ||
+          state === "streaming" ||
+          state === "reconnecting"
+        ? "streaming"
+        : "completed";
   return (
     <section className="section-card progress-panel" aria-labelledby="progress-heading">
       <div className="section-card__heading">
@@ -581,9 +866,9 @@ function ProgressPanel({
           <p className="eyebrow">Live SSE progress</p>
           <h2 id="progress-heading">Controlled graph milestones</h2>
         </div>
-        <span className={`stream-status stream-status--${active ? "streaming" : "completed"}`}>
+        <span className={`stream-status stream-status--${stateTone}`}>
           <span aria-hidden="true" />
-          {active ? "Streaming" : `${received.length} milestones`}
+          {stateLabel[state]}
         </span>
       </div>
       <ol className="milestone-grid" aria-live="polite">
@@ -593,6 +878,12 @@ function ProgressPanel({
             {name.replaceAll("_", " ")}
           </li>
         ))}
+        {failed ? (
+          <li className="received failed">
+            <span aria-hidden="true">!</span>
+            failed
+          </li>
+        ) : null}
       </ol>
     </section>
   );

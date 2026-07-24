@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -15,6 +17,7 @@ from agrisense_api.agent.context import (
     InMemoryConversationContextRepository,
 )
 from agrisense_api.agent.model_routing import ModelRouter
+from agrisense_api.agent.workflow import stream_workflow
 from agrisense_api.api.routes.agent import (
     get_agent_services,
     get_context_repository,
@@ -22,7 +25,9 @@ from agrisense_api.api.routes.agent import (
 )
 from agrisense_api.core.config import Settings
 from agrisense_api.main import create_app
+from agrisense_api.schemas.agent import AgentRunStatus, ConfirmedLocation
 from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.weather import WeatherResult
 from agrisense_api.tracing.repository import get_trace_repository
 from tests.support.tier0 import (
     ScriptedModelProvider,
@@ -116,18 +121,37 @@ def _event_names(response_text: str) -> list[str]:
 async def _create_and_stream(
     client: AsyncClient,
     payload: dict[str, Any],
-) -> tuple[str, list[str]]:
+) -> tuple[str, list[str], str]:
     create_response = await client.post("/api/v1/agent/runs", json=payload)
     assert create_response.status_code == 202, create_response.text
     run_id = create_response.json()["run_id"]
     stream_response = await client.get(f"/api/v1/agent/runs/{run_id}/events")
     assert stream_response.status_code == 200
     assert stream_response.headers["content-type"].startswith("text/event-stream")
-    return run_id, _event_names(stream_response.text)
+    return run_id, _event_names(stream_response.text), stream_response.text
+
+
+def _event_records(response_text: str) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for frame in response_text.replace("\r\n", "\n").split("\n\n"):
+        data = "\n".join(
+            line.removeprefix("data:").strip()
+            for line in frame.splitlines()
+            if line.startswith("data:")
+        )
+        if data:
+            records.append(json.loads(data))
+    return records
 
 
 def _conversation_id(client: AsyncClient) -> str:
     return client.headers["x-test-conversation-id"]
+
+
+class DelayedTier0TestServices(Tier0TestServices):
+    async def fetch_weather(self, location: ConfirmedLocation) -> WeatherResult:
+        await asyncio.sleep(0.05)
+        return await super().fetch_weather(location)
 
 
 async def test_incomplete_intake_asks_one_targeted_follow_up() -> None:
@@ -137,7 +161,7 @@ async def test_incomplete_intake_asks_one_targeted_follow_up() -> None:
             "message": "I farm in Rangpur.",
             "intake": {"location": "Rangpur"},
         }
-        run_id, events = await _create_and_stream(client, payload)
+        run_id, events, _ = await _create_and_stream(client, payload)
         run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
 
     assert "intake_started" in events
@@ -175,7 +199,7 @@ async def test_complete_intake_can_be_extracted_from_fake_structured_model() -> 
             },
             "intake": {},
         }
-        run_id, events = await _create_and_stream(client, payload)
+        run_id, events, _ = await _create_and_stream(client, payload)
         waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
 
     assert waiting["safe_output"]["type"] == "crop_selection"
@@ -186,12 +210,13 @@ async def test_complete_intake_can_be_extracted_from_fake_structured_model() -> 
 async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow() -> None:
     async with _agent_client() as (client, repository, context, services):
         conversation_id = _conversation_id(client)
-        run_id, first_events = await _create_and_stream(
+        run_id, first_events, first_stream_text = await _create_and_stream(
             client,
             _complete_payload(conversation_id),
         )
         waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
         selected_crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+        waiting_replay = await client.get(f"/api/v1/agent/runs/{run_id}/events")
 
         selection = await client.post(
             f"/api/v1/conversations/{conversation_id}/select-crop",
@@ -199,19 +224,57 @@ async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow(
         )
         assert selection.status_code == 202
         assert selection.json()["run_id"] == run_id
+        duplicate = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": selected_crop_id},
+        )
+        conflicting = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": waiting["safe_output"]["crops"][1]["crop_id"]},
+        )
+        assert duplicate.status_code == 202
+        assert duplicate.json()["run_id"] == run_id
+        assert conflicting.status_code == 409
         second_stream = await client.get(f"/api/v1/agent/runs/{run_id}/events")
         second_events = _event_names(second_stream.text)
         final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        completed_duplicate = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": selected_crop_id},
+        )
+        stale_selection = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": waiting["safe_output"]["crops"][1]["crop_id"]},
+        )
+        completed_replay = await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        completed_replay_again = await client.get(
+            f"/api/v1/agent/runs/{run_id}/events"
+        )
+        no_duplicate_replay = await client.get(
+            f"/api/v1/agent/runs/{run_id}/events",
+            headers={
+                "Last-Event-ID": str(
+                    max(
+                        record["sequence"]
+                        for record in _event_records(second_stream.text)
+                    )
+                )
+            },
+        )
         trace = (await client.get(f"/api/v1/agent/runs/{run_id}/trace")).json()
 
     assert waiting["status"] == "waiting_for_input"
     assert "crop_selection_required" in first_events
     assert first_events[-1] == "input.required"
     assert len(waiting["safe_output"]["crops"]) == 3
+    assert _event_names(waiting_replay.text)[-1] == "input.required"
     assert waiting["safe_output"]["crops"][0]["score_breakdown"]
     assert waiting["safe_output"]["weather"]["temperature_c"]
     assert waiting["safe_output"]["citations"][0]["source_title"]
     assert second_events[-2:] == ["completed", "run.completed"]
+    assert completed_duplicate.status_code == 202
+    assert completed_duplicate.json()["status"] == "completed"
+    assert stale_selection.status_code == 409
     milestones = first_events + second_events
     ordered = [
         "intake_started",
@@ -223,9 +286,38 @@ async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow(
         "crop_selection_required",
         "season_plan_created",
         "finance_calculated",
+        "final_response_created",
         "completed",
     ]
     assert [event for event in milestones if event in ordered] == ordered
+    replayed_events = _event_names(completed_replay.text)
+    assert [event for event in replayed_events if event in ordered] == ordered
+    assert replayed_events[-2:] == ["completed", "run.completed"]
+    assert "failed" not in replayed_events
+    first_records = _event_records(first_stream_text)
+    second_records = _event_records(second_stream.text)
+    first_sequences = [record["sequence"] for record in first_records]
+    second_sequences = [record["sequence"] for record in second_records]
+    waiting_replay_sequences = [
+        record["sequence"] for record in _event_records(waiting_replay.text)
+    ]
+    completed_replay_sequences = [
+        record["sequence"] for record in _event_records(completed_replay.text)
+    ]
+    assert len(first_sequences + second_sequences) == len(
+        set(first_sequences + second_sequences)
+    )
+    assert max(first_sequences) < min(second_sequences)
+    assert max(first_sequences) < min(waiting_replay_sequences)
+    assert max(waiting_replay_sequences) < min(second_sequences)
+    assert max(second_sequences) < min(completed_replay_sequences)
+    assert completed_replay_sequences == [
+        record["sequence"]
+        for record in _event_records(completed_replay_again.text)
+    ]
+    assert no_duplicate_replay.text == ""
+    started = next(record for record in first_records if record["event"] == "run.started")
+    assert started["payload"]["thread_id"] == conversation_id
     assert final["status"] == "completed"
     assert final["safe_output"]["selected_crop_id"] == selected_crop_id
     assert len(final["safe_output"]["crop_ranking"]["ranked_crops"]) == 3
@@ -252,7 +344,7 @@ async def test_low_confidence_rag_preserves_calculations_and_warns() -> None:
     services = Tier0TestServices(rag_score=0.1)
     async with _agent_client(services=services) as (client, _, _, _):
         conversation_id = _conversation_id(client)
-        run_id, _ = await _create_and_stream(client, _complete_payload(conversation_id))
+        run_id, _, _ = await _create_and_stream(client, _complete_payload(conversation_id))
         waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
         crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
         await client.post(
@@ -270,13 +362,17 @@ async def test_low_confidence_rag_preserves_calculations_and_warns() -> None:
 async def test_weather_failure_is_safe_and_stops_downstream_tools() -> None:
     services = Tier0TestServices(weather_failure=True)
     async with _agent_client(services=services) as (client, _, _, _):
-        run_id, events = await _create_and_stream(
+        run_id, events, _ = await _create_and_stream(
             client,
             _complete_payload(_conversation_id(client)),
         )
         run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        replay = await client.get(f"/api/v1/agent/runs/{run_id}/events")
 
     assert events[-2:] == ["failed", "run.failed"]
+    assert "completed" not in events
+    assert _event_names(replay.text)[-2:] == ["failed", "run.failed"]
+    assert "completed" not in _event_names(replay.text)
     assert run["status"] == "failed"
     assert run["error_code"] == "weather_unavailable"
     assert services.calls == ["weather"]
@@ -288,7 +384,7 @@ async def test_ambiguous_location_requires_confirmation_before_weather() -> None
         conversation_id = _conversation_id(client)
         payload = _complete_payload(conversation_id)
         payload.pop("confirmed_location")
-        run_id, events = await _create_and_stream(client, payload)
+        run_id, events, _ = await _create_and_stream(client, payload)
         waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
         candidate = waiting["safe_output"]["candidates"][0]
         response = await client.post(
@@ -320,7 +416,7 @@ async def test_all_model_providers_failure_is_sanitized() -> None:
             "message": "Please advise me.",
             "intake": {},
         }
-        run_id, events = await _create_and_stream(client, payload)
+        run_id, events, _ = await _create_and_stream(client, payload)
         run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
 
     assert events[-2:] == ["failed", "run.failed"]
@@ -345,6 +441,100 @@ async def test_trace_and_outputs_do_not_leak_contact_or_secret_values() -> None:
     assert "01712345678" not in serialized
     assert "farmer@example.com" not in serialized
     assert "never-store-this" not in serialized
+
+
+async def test_concurrent_stream_connections_claim_one_execution() -> None:
+    async with _agent_client() as (client, _, _, services):
+        conversation_id = _conversation_id(client)
+        created = await client.post(
+            "/api/v1/agent/runs",
+            json=_complete_payload(conversation_id),
+        )
+        run_id = created.json()["run_id"]
+        responses = await asyncio.gather(
+            client.get(f"/api/v1/agent/runs/{run_id}/events"),
+            client.get(f"/api/v1/agent/runs/{run_id}/events"),
+        )
+
+    assert all(response.status_code == 200 for response in responses)
+    assert services.calls == ["weather", "rag", "ranking"]
+
+
+async def test_stream_disconnect_waits_for_bounded_producer_cleanup() -> None:
+    conversation_id = uuid4()
+    repository = MemoryTraceRepository()
+    context_repository = InMemoryConversationContextRepository(
+        ConversationContext(
+            conversation_id=conversation_id,
+            user_id=uuid4(),
+            farm_id=uuid4(),
+            intake=FarmerIntake(),
+        )
+    )
+    services = DelayedTier0TestServices()
+    models = ModelRouter(
+        providers={
+            "primary": ScriptedModelProvider("primary"),
+            "fallback": ScriptedModelProvider("fallback"),
+        },
+        intake_provider="primary",
+        final_provider="primary",
+        fallback_provider="fallback",
+        timeout_seconds=1,
+        max_attempts=1,
+    )
+    payload = _complete_payload(str(conversation_id))
+    run = await repository.create_run(
+        conversation_id=conversation_id,
+        safe_input=payload,
+        request_id=None,
+    )
+    claimed = await repository.claim_run_execution(run.id)
+    assert claimed is not None
+    initial_state = {
+        "conversation_id": str(conversation_id),
+        "run_id": str(run.id),
+        "message": payload["message"],
+        "language": payload["language"],
+        "intake": payload["intake"],
+        "confirmed_location": payload["confirmed_location"],
+        "planting_date": payload["planting_date"],
+    }
+    stream = stream_workflow(
+        run_id=run.id,
+        repository=repository,
+        context_repository=context_repository,
+        services=services,
+        models=models,
+        checkpointer=InMemorySaver(),
+        initial_state=initial_state,
+        rag_min_similarity=0.5,
+        max_tool_calls=10,
+        max_graph_steps=20,
+        total_timeout_seconds=5,
+    )
+
+    first = await anext(stream)
+    assert first.event.value == "run.started"
+    close_task = asyncio.create_task(stream.aclose())
+    await asyncio.sleep(0)
+    close_task.cancel()
+    await asyncio.sleep(0)
+    close_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await close_task
+
+    recovered = await repository.get_run(run.id)
+    for _ in range(100):
+        if recovered is not None and recovered.status is AgentRunStatus.WAITING_FOR_INPUT:
+            break
+        await asyncio.sleep(0.01)
+        recovered = await repository.get_run(run.id)
+
+    assert recovered is not None
+    assert recovered.status is AgentRunStatus.WAITING_FOR_INPUT
+    assert recovered.safe_output["type"] == "crop_selection"
+    assert services.calls == ["weather", "rag", "ranking"]
 
 
 def DecimalString(value: object) -> float:

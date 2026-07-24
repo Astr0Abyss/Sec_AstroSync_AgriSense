@@ -21,13 +21,14 @@ async def test_configured_origin_receives_cors_headers() -> None:
             headers={
                 "Origin": "https://web.example.invalid",
                 "Access-Control-Request-Method": "GET",
-                "Access-Control-Request-Headers": "X-Request-ID",
+                "Access-Control-Request-Headers": "Last-Event-ID, X-Request-ID",
             },
         )
 
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://web.example.invalid"
     assert response.headers["access-control-allow-credentials"] == "true"
+    assert "Last-Event-ID" in response.headers["access-control-allow-headers"]
     assert response.headers["x-request-id"]
 
 

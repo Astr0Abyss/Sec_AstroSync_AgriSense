@@ -68,10 +68,24 @@ selection. The selection route queues `Command(resume=...)`; reopening the same
 run stream continues the same `conversation_id` thread through calendar,
 finance, explanation, and persistence.
 
+Queued stream execution and waiting-run resume are claimed atomically. A
+second concurrent stream connection replays state instead of executing the
+same invocation, and an identical repeated crop selection safely returns the
+existing queued, running, or completed run. A different or stale selection is
+rejected. Live event sequence numbers remain strictly increasing across the
+interrupt/resume boundary. If a stream client disconnects, the bounded
+producer reaches and persists its next stable boundary so a reconnect can poll
+the run and replay canonical milestones and terminal state. Stable replays
+start after the persisted live-event cursor and honor the standard
+`Last-Event-ID` header, which is explicitly allowed by CORS. Queued or running
+runs emit no guessed replay state; reconnecting clients poll until the run
+reaches a persisted boundary.
+
 The required milestone event names are `intake_started`,
 `missing_fields_detected`, `location_confirmed`, `weather_fetched`,
 `rag_retrieved`, `crops_ranked`, `crop_selection_required`,
-`season_plan_created`, `finance_calculated`, `completed`, and `failed`.
+`season_plan_created`, `finance_calculated`, `final_response_created`,
+`completed`, and `failed`.
 Safe node/tool events are also emitted and persisted for judge-visible trace.
 
 `DATABASE_URL_DIRECT` is used only by the idempotent

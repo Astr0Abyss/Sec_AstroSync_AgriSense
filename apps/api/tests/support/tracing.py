@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,6 +15,7 @@ class MemoryTraceRepository:
     def __init__(self) -> None:
         self.runs: dict[UUID, RunTraceRecord] = {}
         self.steps: dict[UUID, StepTraceRecord] = {}
+        self._claim_lock = asyncio.Lock()
 
     async def create_run(
         self,
@@ -34,6 +36,20 @@ class MemoryTraceRepository:
     async def get_run(self, run_id: UUID) -> RunTraceRecord | None:
         return self.runs.get(run_id)
 
+    async def get_latest_run(self, conversation_id: UUID) -> RunTraceRecord | None:
+        matches = [
+            run for run in self.runs.values() if run.conversation_id == conversation_id
+        ]
+        return (
+            sorted(
+                matches,
+                key=lambda run: (run.created_at, run.id.int),
+                reverse=True,
+            )[0]
+            if matches
+            else None
+        )
+
     async def get_waiting_run(self, conversation_id: UUID) -> RunTraceRecord | None:
         matches = [
             run
@@ -42,6 +58,32 @@ class MemoryTraceRepository:
             and run.status is AgentRunStatus.WAITING_FOR_INPUT
         ]
         return sorted(matches, key=lambda run: run.created_at, reverse=True)[0] if matches else None
+
+    async def claim_run_execution(self, run_id: UUID) -> RunTraceRecord | None:
+        async with self._claim_lock:
+            run = self.runs[run_id]
+            if run.status is not AgentRunStatus.QUEUED:
+                return None
+            run.status = AgentRunStatus.RUNNING
+            return run
+
+    async def claim_run_for_resume(
+        self,
+        run_id: UUID,
+        *,
+        safe_input: dict[str, Any],
+    ) -> RunTraceRecord | None:
+        async with self._claim_lock:
+            run = self.runs[run_id]
+            if run.status is not AgentRunStatus.WAITING_FOR_INPUT:
+                return None
+            run.status = AgentRunStatus.QUEUED
+            run.safe_input = safe_input
+            run.safe_output = {}
+            run.error_code = None
+            run.error_message = None
+            run.completed_at = None
+            return run
 
     async def update_safe_input(
         self,

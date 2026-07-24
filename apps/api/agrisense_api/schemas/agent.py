@@ -178,6 +178,7 @@ class ProgressEventType(StrEnum):
     CROP_SELECTION_REQUIRED = "crop_selection_required"
     SEASON_PLAN_CREATED = "season_plan_created"
     FINANCE_CALCULATED = "finance_calculated"
+    FINAL_RESPONSE_CREATED = "final_response_created"
     COMPLETED = "completed"
     FAILED = "failed"
     RUN_STARTED = "run.started"

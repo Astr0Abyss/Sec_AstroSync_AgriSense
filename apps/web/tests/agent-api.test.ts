@@ -86,7 +86,12 @@ describe("Tier 0 API client", () => {
     });
     const fetchMock = vi
       .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response(stream, { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        }),
+      )
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
@@ -113,5 +118,72 @@ describe("Tier 0 API client", () => {
     expect(fetchMock.mock.calls[1]?.[0]).toBe(
       `${API_BASE_URL}/api/v1/agent/runs/run-1/trace`,
     );
+  });
+
+  it("parses fragmented CRLF frames and terminal failure events", async () => {
+    const encoder = new TextEncoder();
+    const payloads = [
+      '{"event":"intake_started","run_id":"run-1","sequence":0,"occurred_at":"2026-07-24T08:00:00Z","name":"extract_intake","status":"started","payload":{}}',
+      '{"event":"failed","run_id":"run-1","sequence":1,"occurred_at":"2026-07-24T08:00:01Z","name":"agrisense_tier0","status":"failed","payload":{"error_code":"weather_unavailable"}}',
+    ];
+    const chunks = [
+      `id: 0\r\nevent: intake_started\r\ndata: ${payloads[0]}\r`,
+      `\n\r\nid: 1\r\nevent: failed\r\ndata: ${payloads[1]}\r\n`,
+      "\r\n",
+    ];
+    const stream = new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(encoder.encode(chunk));
+        }
+        controller.close();
+      },
+    });
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const events: string[] = [];
+    await streamProgress("/events", (event) => events.push(event.event), {
+      lastEventId: 17,
+    });
+
+    expect(events).toEqual(["intake_started", "failed"]);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({
+      Accept: "text/event-stream",
+      "Last-Event-ID": "17",
+    });
+  });
+
+  it("cancels and releases the stream reader when its signal aborts", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>().mockResolvedValue(
+        new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" },
+        }),
+      ),
+    );
+    const controller = new AbortController();
+    const pending = streamProgress("/events", vi.fn(), {
+      signal: controller.signal,
+    });
+
+    await Promise.resolve();
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(cancelled).toBe(true);
   });
 });

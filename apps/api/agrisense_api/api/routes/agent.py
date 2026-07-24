@@ -121,7 +121,18 @@ async def select_crop(
     payload: CropSelectionRequest,
     repository: TraceRepositoryDependency,
 ) -> AgentRunAccepted:
-    run = await _require_waiting_run(repository, conversation_id, "crop_selection")
+    run = await _require_latest_run(repository, conversation_id)
+    resume = {"crop_id": payload.crop_id}
+    if run.status is not AgentRunStatus.WAITING_FOR_INPUT:
+        if run.safe_input.get("resume") == resume and run.status in {
+            AgentRunStatus.QUEUED,
+            AgentRunStatus.RUNNING,
+            AgentRunStatus.COMPLETED,
+        }:
+            return _accepted(run)
+        raise _input_not_expected()
+    if run.safe_output.get("type") != "crop_selection":
+        raise _input_not_expected()
     offered = {
         str(item.get("crop_id"))
         for item in run.safe_output.get("crops", [])
@@ -133,14 +144,16 @@ async def select_crop(
             code="INVALID_CROP_SELECTION",
             message="Select one of the ranked crop candidates.",
         )
-    safe_input = {**run.safe_input, "resume": {"crop_id": payload.crop_id}}
-    await repository.update_safe_input(run.id, safe_input=safe_input)
-    queued = await repository.update_run(
+    queued = await repository.claim_run_for_resume(
         run.id,
-        status=AgentRunStatus.QUEUED,
-        safe_output={},
+        safe_input={**run.safe_input, "resume": resume},
     )
-    return _accepted(queued)
+    if queued is not None:
+        return _accepted(queued)
+    current = await _require_run(repository, run.id)
+    if current.safe_input.get("resume") == resume:
+        return _accepted(current)
+    raise _input_not_expected()
 
 
 @conversation_router.post(
@@ -153,11 +166,18 @@ async def confirm_location(
     payload: LocationConfirmationRequest,
     repository: TraceRepositoryDependency,
 ) -> AgentRunAccepted:
-    run = await _require_waiting_run(
-        repository,
-        conversation_id,
-        "location_confirmation",
-    )
+    run = await _require_latest_run(repository, conversation_id)
+    resume = {"location": payload.location.model_dump(mode="json")}
+    if run.status is not AgentRunStatus.WAITING_FOR_INPUT:
+        if run.safe_input.get("resume") == resume and run.status in {
+            AgentRunStatus.QUEUED,
+            AgentRunStatus.RUNNING,
+            AgentRunStatus.COMPLETED,
+        }:
+            return _accepted(run)
+        raise _input_not_expected()
+    if run.safe_output.get("type") != "location_confirmation":
+        raise _input_not_expected()
     offered = {
         (str(item.get("latitude")), str(item.get("longitude")))
         for item in run.safe_output.get("candidates", [])
@@ -170,17 +190,16 @@ async def confirm_location(
             code="INVALID_LOCATION_CONFIRMATION",
             message="Confirm one of the offered location candidates.",
         )
-    safe_input = {
-        **run.safe_input,
-        "resume": {"location": payload.location.model_dump(mode="json")},
-    }
-    await repository.update_safe_input(run.id, safe_input=safe_input)
-    queued = await repository.update_run(
+    queued = await repository.claim_run_for_resume(
         run.id,
-        status=AgentRunStatus.QUEUED,
-        safe_output={},
+        safe_input={**run.safe_input, "resume": resume},
     )
-    return _accepted(queued)
+    if queued is not None:
+        return _accepted(queued)
+    current = await _require_run(repository, run.id)
+    if current.safe_input.get("resume") == resume:
+        return _accepted(current)
+    raise _input_not_expected()
 
 
 @router.get("/{run_id}", response_model=AgentRunView)
@@ -230,13 +249,16 @@ async def stream_agent_run_events(
 ) -> StreamingResponse:
     run = await _require_run(repository, run_id)
     settings: Settings = request.app.state.settings
+    last_event_id = _parse_last_event_id(request.headers.get("last-event-id"))
 
     async def events() -> AsyncIterator[str]:
-        if run.status is AgentRunStatus.QUEUED:
-            resume = run.safe_input.get("resume")
-            initial_state = None if isinstance(resume, dict) else _initial_state(run)
+        claimed = await repository.claim_run_execution(run.id)
+        if claimed is not None:
+            current = await _require_run(repository, run.id)
+            resume = current.safe_input.get("resume")
+            initial_state = None if isinstance(resume, dict) else _initial_state(current)
             async for event in stream_workflow(
-                run_id=run.id,
+                run_id=current.id,
                 repository=repository,
                 context_repository=context_repository,
                 services=services,
@@ -249,11 +271,17 @@ async def stream_agent_run_events(
                 max_graph_steps=settings.agent_max_graph_steps,
                 total_timeout_seconds=settings.agent_total_timeout_seconds,
             ):
-                yield _encode_sse(event)
+                if last_event_id is None or event.sequence > last_event_id:
+                    yield _encode_sse(event)
             return
 
-        async for event in _replay_events(repository, run):
-            yield _encode_sse(event)
+        current = await _require_run(repository, run.id)
+        replay_start = _replay_sequence_start(current)
+        if last_event_id is not None and last_event_id == replay_start - 1:
+            return
+        async for event in _replay_events(repository, current):
+            if last_event_id is None or event.sequence > last_event_id:
+                yield _encode_sse(event)
 
     return StreamingResponse(
         events(),
@@ -280,19 +308,22 @@ async def _require_run(
     return run
 
 
-async def _require_waiting_run(
+async def _require_latest_run(
     repository: TraceRepository,
     conversation_id: UUID,
-    input_type: str,
 ) -> RunTraceRecord:
-    run = await repository.get_waiting_run(conversation_id)
-    if run is None or run.safe_output.get("type") != input_type:
-        raise APIError(
-            status_code=status.HTTP_409_CONFLICT,
-            code="AGENT_INPUT_NOT_EXPECTED",
-            message="The conversation is not waiting for this input.",
-        )
+    run = await repository.get_latest_run(conversation_id)
+    if run is None:
+        raise _input_not_expected()
     return run
+
+
+def _input_not_expected() -> APIError:
+    return APIError(
+        status_code=status.HTTP_409_CONFLICT,
+        code="AGENT_INPUT_NOT_EXPECTED",
+        message="The conversation is not waiting for this input.",
+    )
 
 
 def _initial_state(run: RunTraceRecord) -> AgriSenseState:
@@ -317,7 +348,10 @@ async def _replay_events(
     repository: TraceRepository,
     run: RunTraceRecord,
 ) -> AsyncIterator[ProgressEvent]:
-    sequence = 0
+    if run.status in {AgentRunStatus.QUEUED, AgentRunStatus.RUNNING}:
+        return
+    sequence = _replay_sequence_start(run)
+    emitted_milestones: set[ProgressEventType] = set()
     yield ProgressEvent(
         event=ProgressEventType.RUN_STARTED,
         run_id=run.id,
@@ -329,17 +363,43 @@ async def _replay_events(
     )
     sequence += 1
     for step in await repository.list_steps(run.id):
-        event_type = (
-            ProgressEventType.TOOL_COMPLETED
-            if step.step_type == "tool" and step.status is AgentStepStatus.COMPLETED
-            else ProgressEventType.TOOL_FAILED
-            if step.step_type == "tool"
-            else ProgressEventType.NODE_COMPLETED
+        if (
+            step.status is AgentStepStatus.COMPLETED
+            and step.name == "fetch_weather"
+            and ProgressEventType.LOCATION_CONFIRMED not in emitted_milestones
+        ):
+            yield ProgressEvent(
+                event=ProgressEventType.LOCATION_CONFIRMED,
+                run_id=run.id,
+                sequence=sequence,
+                occurred_at=step.started_at or run.created_at,
+                name="location_confirmed",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={"replay": True},
+            )
+            emitted_milestones.add(ProgressEventType.LOCATION_CONFIRMED)
+            sequence += 1
+
+        milestone = (
+            _REPLAY_MILESTONES.get(step.name)
             if step.status is AgentStepStatus.COMPLETED
-            else ProgressEventType.NODE_FAILED
+            else None
         )
+        if milestone is not None and milestone not in emitted_milestones:
+            yield ProgressEvent(
+                event=milestone,
+                run_id=run.id,
+                sequence=sequence,
+                occurred_at=step.completed_at or step.started_at or run.created_at,
+                name=step.name,
+                status=step.status.value,
+                payload={"replay": True},
+            )
+            emitted_milestones.add(milestone)
+            sequence += 1
+
         yield ProgressEvent(
-            event=event_type,
+            event=_replay_step_event(step.step_type, step.status),
             run_id=run.id,
             sequence=sequence,
             occurred_at=step.completed_at or step.started_at or run.created_at,
@@ -349,22 +409,77 @@ async def _replay_events(
         )
         sequence += 1
 
-    terminal_type = (
-        ProgressEventType.INPUT_REQUIRED
-        if run.status is AgentRunStatus.WAITING_FOR_INPUT
-        else ProgressEventType.RUN_FAILED
-        if run.status is AgentRunStatus.FAILED
-        else ProgressEventType.RUN_COMPLETED
-    )
-    yield ProgressEvent(
-        event=terminal_type,
-        run_id=run.id,
-        sequence=sequence,
-        occurred_at=run.completed_at or datetime.now(UTC),
-        name="agrisense_tier0",
-        status=run.status.value,
-        payload=run.safe_output,
-    )
+    occurred_at = run.completed_at or datetime.now(UTC)
+    if run.status is AgentRunStatus.WAITING_FOR_INPUT:
+        yield ProgressEvent(
+            event=ProgressEventType.INPUT_REQUIRED,
+            run_id=run.id,
+            sequence=sequence,
+            occurred_at=occurred_at,
+            name=str(run.safe_output.get("type", "farmer_input")),
+            status=run.status.value,
+            payload=run.safe_output,
+        )
+        return
+    if run.status is AgentRunStatus.COMPLETED:
+        for terminal in (
+            ProgressEventType.COMPLETED,
+            ProgressEventType.RUN_COMPLETED,
+        ):
+            yield ProgressEvent(
+                event=terminal,
+                run_id=run.id,
+                sequence=sequence,
+                occurred_at=occurred_at,
+                name="agrisense_tier0",
+                status=run.status.value,
+                payload=run.safe_output,
+            )
+            sequence += 1
+        return
+    if run.status in {AgentRunStatus.FAILED, AgentRunStatus.CANCELLED}:
+        for terminal in (ProgressEventType.FAILED, ProgressEventType.RUN_FAILED):
+            yield ProgressEvent(
+                event=terminal,
+                run_id=run.id,
+                sequence=sequence,
+                occurred_at=occurred_at,
+                name="agrisense_tier0",
+                status=run.status.value,
+                payload=run.safe_output,
+            )
+            sequence += 1
+
+
+_REPLAY_MILESTONES = {
+    "extract_intake": ProgressEventType.INTAKE_STARTED,
+    "detect_missing": ProgressEventType.MISSING_FIELDS_DETECTED,
+    "location_confirmed": ProgressEventType.LOCATION_CONFIRMED,
+    "fetch_weather": ProgressEventType.WEATHER_FETCHED,
+    "retrieve_evidence": ProgressEventType.RAG_RETRIEVED,
+    "rank_crops": ProgressEventType.CROPS_RANKED,
+    "request_crop_selection": ProgressEventType.CROP_SELECTION_REQUIRED,
+    "build_season_plan": ProgressEventType.SEASON_PLAN_CREATED,
+    "calculate_finance": ProgressEventType.FINANCE_CALCULATED,
+    "explain": ProgressEventType.FINAL_RESPONSE_CREATED,
+}
+
+
+def _replay_step_event(
+    step_type: str,
+    step_status: AgentStepStatus,
+) -> ProgressEventType:
+    if step_type == "tool":
+        if step_status is AgentStepStatus.COMPLETED:
+            return ProgressEventType.TOOL_COMPLETED
+        if step_status is AgentStepStatus.FAILED:
+            return ProgressEventType.TOOL_FAILED
+        return ProgressEventType.TOOL_STARTED
+    if step_status is AgentStepStatus.FAILED:
+        return ProgressEventType.NODE_FAILED
+    if step_status in {AgentStepStatus.COMPLETED, AgentStepStatus.SKIPPED}:
+        return ProgressEventType.NODE_COMPLETED
+    return ProgressEventType.NODE_STARTED
 
 
 def _accepted(run: RunTraceRecord) -> AgentRunAccepted:
@@ -393,6 +508,21 @@ def _run_view(run: RunTraceRecord) -> AgentRunView:
 
 def _encode_sse(event: ProgressEvent) -> str:
     return f"id: {event.sequence}\nevent: {event.event.value}\ndata: {event.model_dump_json()}\n\n"
+
+
+def _replay_sequence_start(run: RunTraceRecord) -> int:
+    value = run.safe_input.get("_event_cursor")
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def _parse_last_event_id(value: str | None) -> int | None:
+    if value is None:
+        return None
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None
+    return parsed if parsed >= 0 else None
 
 
 def _sanitize_message(message: str) -> str:

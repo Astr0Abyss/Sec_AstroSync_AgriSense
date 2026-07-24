@@ -48,6 +48,7 @@ from agrisense_api.tracing.repository import TraceRepository
 EventSink = Callable[[ProgressEvent], Awaitable[None]]
 NodeResult = dict[str, Any]
 NodeOperation = Callable[[], Awaitable[NodeResult]]
+_EVENT_SEQUENCE_BLOCK_SIZE = 1000
 
 
 class Tier0Workflow:
@@ -96,6 +97,11 @@ class Tier0Workflow:
         run = await self._repository.get_run(self._run_id)
         if run is None:
             raise LookupError("Agent run not found")
+        stored_cursor = _optional_int(run.safe_input.get("_event_cursor")) or 0
+        self._event_sequence = max(
+            stored_cursor,
+            len(existing_steps) * _EVENT_SEQUENCE_BLOCK_SIZE,
+        )
         thread_id = str(run.conversation_id)
         await self._repository.update_run(self._run_id, status=AgentRunStatus.RUNNING)
         await self._emit(
@@ -130,6 +136,7 @@ class Tier0Workflow:
                     status=AgentRunStatus.WAITING_FOR_INPUT.value,
                     payload=pending,
                 )
+                await self._persist_event_cursor()
                 return result
 
             final_response = result.get("final_response", {})
@@ -145,6 +152,7 @@ class Tier0Workflow:
                     status=AgentRunStatus.WAITING_FOR_INPUT.value,
                     payload=final_response,
                 )
+                await self._persist_event_cursor()
                 return result
 
             model_calls = result.get("model_calls", [])
@@ -172,6 +180,7 @@ class Tier0Workflow:
                 status=AgentRunStatus.COMPLETED.value,
                 payload=final_response,
             )
+            await self._persist_event_cursor()
             return result
         except (
             AgentServiceError,
@@ -767,20 +776,30 @@ class Tier0Workflow:
                 )
             )
             calls = [*state.get("model_calls", []), metadata.safe_dict()]
+            final_response = {
+                "message": explanation.message,
+                "highlights": explanation.highlights,
+                "evidence_warning": warning or explanation.evidence_warning,
+                "selected_crop_id": state["selected_crop_id"],
+                "crop_ranking": ranking.model_dump(mode="json"),
+                "season_plan": calendar.model_dump(mode="json"),
+                "finance": finance.model_dump(mode="json"),
+                "weather": state["weather_observation"],
+                "citations": citations,
+                "source_ids": source_ids,
+            }
+            await self._emit(
+                ProgressEventType.FINAL_RESPONSE_CREATED,
+                name="explain",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={
+                    "selected_crop_id": state["selected_crop_id"],
+                    "citation_count": len(citations),
+                },
+            )
             return {
                 "model_calls": calls,
-                "final_response": {
-                    "message": explanation.message,
-                    "highlights": explanation.highlights,
-                    "evidence_warning": warning or explanation.evidence_warning,
-                    "selected_crop_id": state["selected_crop_id"],
-                    "crop_ranking": ranking.model_dump(mode="json"),
-                    "season_plan": calendar.model_dump(mode="json"),
-                    "finance": finance.model_dump(mode="json"),
-                    "weather": state["weather_observation"],
-                    "citations": citations,
-                    "source_ids": source_ids,
-                },
+                "final_response": final_response,
                 "current_stage": "explained",
             }
 
@@ -979,6 +998,7 @@ class Tier0Workflow:
             status=AgentRunStatus.FAILED.value,
             payload=safe_output,
         )
+        await self._persist_event_cursor()
         return {**state, "errors": [safe_output], "final_response": safe_output}
 
     async def _emit_location_confirmed(self, location: dict[str, Any]) -> None:
@@ -1019,6 +1039,18 @@ class Tier0Workflow:
         )
         self._event_sequence += 1
         await self._emit_sink(progress)
+
+    async def _persist_event_cursor(self) -> None:
+        run = await self._repository.get_run(self._run_id)
+        if run is None:
+            return
+        await self._repository.update_safe_input(
+            self._run_id,
+            safe_input={
+                **run.safe_input,
+                "_event_cursor": self._event_sequence,
+            },
+        )
 
 
 async def stream_workflow(
@@ -1071,7 +1103,24 @@ async def stream_workflow(
         await task
     finally:
         if not task.done():
-            task.cancel()
+            await _finish_bounded_producer(task)
+
+
+async def _finish_bounded_producer(task: asyncio.Task[None]) -> None:
+    cancellation_received = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled():
+                raise
+            cancellation_received = True
+            current = asyncio.current_task()
+            if current is not None:
+                current.uncancel()
+    await task
+    if cancellation_received:
+        raise asyncio.CancelledError()
 
 
 def _merge_intake(base: FarmerIntake, newer: FarmerIntake) -> FarmerIntake:

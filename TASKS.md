@@ -125,6 +125,12 @@ The Tier 0 backend and frontend are integrated on
 - [x] Implement relational result and memory persistence node
 - [x] Add graph-step, tool-call, total timeout, provider timeout, and retry limits
 - [x] Stream all required safe Tier 0 milestone events plus node/tool trace events
+- [x] Emit `final_response_created` before the completed terminal event
+- [x] Atomically claim stream execution and same-thread interrupt resume
+- [x] Keep live event sequences strictly increasing across interrupt/resume and
+  reconstruct canonical persisted replay/terminal events
+- [x] Make identical duplicate crop selection idempotent and reject stale or
+  conflicting interrupt input
 - [x] Add configured primary/fallback model routing and safe all-provider failure
 - [x] Persist provider, model, latency, token counts when available, and fallback reason
 
@@ -163,6 +169,15 @@ The Tier 0 backend and frontend are integrated on
   calendar activities, citations, and trace IDs with frontend tests
 - [x] Connect progress streaming and verify ordering, failure, same-thread
   resume, sanitization, desktop rendering, and mobile responsiveness
+- [x] Add abortable CRLF-safe stream parsing, cleanup, bounded poll/replay
+  reconnect, and duplicate-milestone prevention
+- [x] Honor `Last-Event-ID`, allow it through CORS, and semantically deduplicate
+  replayed milestone, node, tool, input, and terminal events
+- [x] Abort pending mutations and the active stream on navigation, guard late
+  mutation resolution, recover from truncation, and keep first-run submission
+  retryable after failure
+- [x] Restore same-tab conversation/run IDs and explicit intake after refresh
+  through versioned, secret-free `sessionStorage`
 
 ## Phase 7 — Integration and production
 
@@ -170,6 +185,8 @@ The Tier 0 backend and frontend are integrated on
 - [x] End-to-end development database persistence/checkpoint flow
 - [x] End-to-end local browser flow from incomplete intake through citations,
   season plan, finance, and safe trace
+- [x] Verify disconnect cleanup, checkpoint resume, refresh restoration,
+  duplicate crop selection safety, and failed-event presentation
 - [x] Verify Neon development readiness, seven-crop repository, filtered RAG
   retrieval, checkpoint resume, memory isolation, and result persistence
 - [ ] Deploy FastAPI to VPS beside test service

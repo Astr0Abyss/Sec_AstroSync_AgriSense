@@ -7,7 +7,7 @@ from typing import Annotated, Any, Protocol
 from uuid import UUID, uuid4
 
 from fastapi import Depends
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agrisense_api.db.models.entities import AgentRun, AgentStep
@@ -64,7 +64,18 @@ class TraceRepository(Protocol):
 
     async def get_run(self, run_id: UUID) -> RunTraceRecord | None: ...
 
+    async def get_latest_run(self, conversation_id: UUID) -> RunTraceRecord | None: ...
+
     async def get_waiting_run(self, conversation_id: UUID) -> RunTraceRecord | None: ...
+
+    async def claim_run_execution(self, run_id: UUID) -> RunTraceRecord | None: ...
+
+    async def claim_run_for_resume(
+        self,
+        run_id: UUID,
+        *,
+        safe_input: dict[str, Any],
+    ) -> RunTraceRecord | None: ...
 
     async def update_safe_input(
         self,
@@ -180,7 +191,20 @@ class SqlTraceRepository:
         return _run_record(model)
 
     async def get_run(self, run_id: UUID) -> RunTraceRecord | None:
-        model = await self._session.get(AgentRun, run_id)
+        model = await self._session.get(
+            AgentRun,
+            run_id,
+            populate_existing=True,
+        )
+        return _run_record(model) if model is not None else None
+
+    async def get_latest_run(self, conversation_id: UUID) -> RunTraceRecord | None:
+        model = await self._session.scalar(
+            select(AgentRun)
+            .where(AgentRun.conversation_id == conversation_id)
+            .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+            .limit(1)
+        )
         return _run_record(model) if model is not None else None
 
     async def get_waiting_run(self, conversation_id: UUID) -> RunTraceRecord | None:
@@ -193,6 +217,44 @@ class SqlTraceRepository:
             .order_by(AgentRun.created_at.desc())
             .limit(1)
         )
+        return _run_record(model) if model is not None else None
+
+    async def claim_run_execution(self, run_id: UUID) -> RunTraceRecord | None:
+        model = await self._session.scalar(
+            update(AgentRun)
+            .where(
+                AgentRun.id == run_id,
+                AgentRun.status == AgentRunStatus.QUEUED.value,
+            )
+            .values(status=AgentRunStatus.RUNNING.value)
+            .returning(AgentRun)
+        )
+        await self._session.commit()
+        return _run_record(model) if model is not None else None
+
+    async def claim_run_for_resume(
+        self,
+        run_id: UUID,
+        *,
+        safe_input: dict[str, Any],
+    ) -> RunTraceRecord | None:
+        model = await self._session.scalar(
+            update(AgentRun)
+            .where(
+                AgentRun.id == run_id,
+                AgentRun.status == AgentRunStatus.WAITING_FOR_INPUT.value,
+            )
+            .values(
+                status=AgentRunStatus.QUEUED.value,
+                safe_input=safe_input,
+                safe_output={},
+                error_code=None,
+                error_message=None,
+                completed_at=None,
+            )
+            .returning(AgentRun)
+        )
+        await self._session.commit()
         return _run_record(model) if model is not None else None
 
     async def update_safe_input(

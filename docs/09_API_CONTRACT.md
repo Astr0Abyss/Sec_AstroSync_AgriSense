@@ -107,13 +107,29 @@ crops_ranked
 crop_selection_required
 season_plan_created
 finance_calculated
+final_response_created
 completed
 failed
 ```
 
 Safe node/tool/input/terminal events are emitted in addition to these
 milestones. Opening the stream executes a queued initial or resumed run.
-Terminated runs replay their persisted trace boundary.
+The queued-to-running transition is claimed atomically, so concurrent stream
+opens do not execute the same invocation twice. Live sequence numbers remain
+strictly increasing across a crop-selection interrupt and resume on the same
+run. On disconnect, the bounded producer persists its next stable boundary;
+the client polls run status and may reconnect to replay canonical persisted
+milestones and safe steps. Reconnect requests may send `Last-Event-ID` with
+the last live sequence they received. Stable replay IDs begin at the persisted
+next-live-event cursor, repeated replays reuse those IDs, and events at or
+before `Last-Event-ID` are omitted.
+
+Replay terminal semantics follow the authoritative run status:
+
+- `waiting_for_input` emits `input.required`;
+- `completed` emits `completed`, then `run.completed`;
+- `failed` or `cancelled` emits `failed`, then `run.failed`; and
+- `queued` or `running` emits no synthetic replay event and must be polled.
 
 ## Location
 
@@ -170,7 +186,11 @@ status response.
 
 Validates that the crop was offered, queues `Command(resume=...)`, and returns
 the existing run ID and stream URL. Reopen that stream to continue the same
-`conversation_id` checkpoint thread.
+`conversation_id` checkpoint thread. The waiting-to-queued resume claim is
+atomic. An identical duplicate selection while that run is queued, running, or
+completed is idempotent and returns the same run. A different selection, a
+selection for the wrong pending-input type, or an attempt to resume an older
+interrupt after a newer run exists receives `409 AGENT_INPUT_NOT_EXPECTED`.
 
 ### `POST /api/v1/conversations/{conversation_id}/confirm-location`
 

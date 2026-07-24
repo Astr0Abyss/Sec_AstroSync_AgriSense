@@ -123,6 +123,7 @@ async def test_complete_local_api_flow_from_incomplete_intake_to_trace() -> None
         "crop_selection_required",
         "season_plan_created",
         "finance_calculated",
+        "final_response_created",
         "completed",
     ]
     assert [name for name in all_events if name in ordered] == ordered

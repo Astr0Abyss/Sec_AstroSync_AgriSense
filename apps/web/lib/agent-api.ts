@@ -39,6 +39,7 @@ export type ProgressEventType =
   | "crop_selection_required"
   | "season_plan_created"
   | "finance_calculated"
+  | "final_response_created"
   | "completed"
   | "failed"
   | "run.started"
@@ -310,13 +311,14 @@ async function requestJson<T>(
   return (await response.json()) as T;
 }
 
-export async function createConversation(): Promise<string> {
+export async function createConversation(signal?: AbortSignal): Promise<string> {
   const response = await requestJson<{
     conversation_id: string;
     thread_id: string;
   }>("/api/v1/conversations", {
     method: "POST",
     body: JSON.stringify({ language: "en" }),
+    signal,
   });
   if (response.conversation_id !== response.thread_id) {
     throw new Error("Conversation and graph thread identifiers do not match.");
@@ -329,6 +331,7 @@ export function createAgentRun(
   message: string,
   intake: FarmerIntake,
   plantingDate: string,
+  signal?: AbortSignal,
 ): Promise<AcceptedRun> {
   return requestJson<AcceptedRun>("/api/v1/agent/runs", {
     method: "POST",
@@ -339,12 +342,14 @@ export function createAgentRun(
       intake,
       planting_date: plantingDate || undefined,
     }),
+    signal,
   });
 }
 
 export function confirmLocation(
   conversationId: string,
   location: LocationCandidate,
+  signal?: AbortSignal,
 ): Promise<AcceptedRun> {
   return requestJson<AcceptedRun>(
     `/api/v1/conversations/${conversationId}/confirm-location`,
@@ -358,6 +363,7 @@ export function confirmLocation(
           provider: "Nominatim / OpenStreetMap",
         },
       }),
+      signal,
     },
   );
 }
@@ -365,59 +371,178 @@ export function confirmLocation(
 export function selectCrop(
   conversationId: string,
   cropId: string,
+  signal?: AbortSignal,
 ): Promise<AcceptedRun> {
   return requestJson<AcceptedRun>(
     `/api/v1/conversations/${conversationId}/select-crop`,
     {
       method: "POST",
       body: JSON.stringify({ crop_id: cropId }),
+      signal,
     },
   );
 }
 
-export function getAgentRun(runId: string): Promise<AgentRun> {
-  return requestJson<AgentRun>(`/api/v1/agent/runs/${runId}`);
+export function getAgentRun(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<AgentRun> {
+  return requestJson<AgentRun>(`/api/v1/agent/runs/${runId}`, { signal });
 }
 
-export function getAgentTrace(runId: string): Promise<AgentTrace> {
-  return requestJson<AgentTrace>(`/api/v1/agent/runs/${runId}/trace`);
+export function getAgentTrace(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<AgentTrace> {
+  return requestJson<AgentTrace>(`/api/v1/agent/runs/${runId}/trace`, {
+    signal,
+  });
+}
+
+export interface StreamProgressOptions {
+  signal?: AbortSignal;
+  lastEventId?: number;
 }
 
 export async function streamProgress(
   streamUrl: string,
   onEvent: (event: ProgressEvent) => void,
+  options: StreamProgressOptions = {},
 ): Promise<void> {
   const absoluteUrl = streamUrl.startsWith("http")
     ? streamUrl
     : `${API_BASE_URL}${streamUrl}`;
   const response = await fetch(absoluteUrl, {
-    headers: { Accept: "text/event-stream" },
+    headers: {
+      Accept: "text/event-stream",
+      ...(options.lastEventId === undefined
+        ? {}
+        : { "Last-Event-ID": String(options.lastEventId) }),
+    },
+    signal: options.signal,
   });
   if (!response.ok || !response.body) {
     throw new Error(`Progress stream failed (${response.status}).`);
+  }
+  const contentType = response.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().startsWith("text/event-stream")) {
+    throw new Error("Progress stream returned an invalid content type.");
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
+  let finished = false;
+  let aborted = false;
+  const abortReader = () => {
+    aborted = true;
+    void reader.cancel(options.signal?.reason).catch(() => undefined);
+  };
+  options.signal?.addEventListener("abort", abortReader, { once: true });
 
-  while (true) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done }).replaceAll("\r\n", "\n");
-    const frames = buffer.split("\n\n");
-    buffer = frames.pop() || "";
-    for (const frame of frames) {
-      const data = frame
-        .split("\n")
-        .filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trim())
-        .join("\n");
-      if (data) {
-        onEvent(JSON.parse(data) as ProgressEvent);
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (aborted || options.signal?.aborted) {
+        throw (
+          options.signal?.reason ||
+          new DOMException("The progress stream was aborted.", "AbortError")
+        );
+      }
+      buffer += decoder.decode(value, { stream: !done });
+      buffer = normalizeSseNewlines(buffer, done);
+      const frames = buffer.split("\n\n");
+      buffer = frames.pop() || "";
+      if (done && buffer.trim()) {
+        frames.push(buffer);
+        buffer = "";
+      }
+      for (const frame of frames) {
+        const event = parseProgressFrame(frame);
+        if (event) {
+          onEvent(event);
+        }
+      }
+      if (done) {
+        finished = true;
+        break;
       }
     }
-    if (done) {
-      break;
+  } finally {
+    options.signal?.removeEventListener("abort", abortReader);
+    if (!finished) {
+      await reader.cancel().catch(() => undefined);
     }
+    reader.releaseLock();
   }
+}
+
+function normalizeSseNewlines(value: string, final: boolean): string {
+  const normalizedPairs = value.replaceAll("\r\n", "\n");
+  return final
+    ? normalizedPairs.replaceAll("\r", "\n")
+    : normalizedPairs.replace(/\r(?!$)/g, "\n");
+}
+
+function parseProgressFrame(frame: string): ProgressEvent | null {
+  const data = frame
+    .split("\n")
+    .filter((line) => line === "data" || line.startsWith("data:"))
+    .map((line) => (line === "data" ? "" : line.slice(5).trimStart()))
+    .join("\n");
+  if (!data) {
+    return null;
+  }
+  try {
+    return JSON.parse(data) as ProgressEvent;
+  } catch {
+    throw new Error("Progress stream contained an invalid event.");
+  }
+}
+
+export async function waitForAgentRun(
+  runId: string,
+  options: {
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    intervalMs?: number;
+  } = {},
+): Promise<AgentRun> {
+  const timeoutMs = options.timeoutMs ?? 125_000;
+  const intervalMs = options.intervalMs ?? 500;
+  const deadline = Date.now() + timeoutMs;
+  let run = await getAgentRun(runId, options.signal);
+  while (run.status === "queued" || run.status === "running") {
+    if (Date.now() >= deadline) {
+      throw new Error("The agent run did not settle before the retry timeout.");
+    }
+    await abortableDelay(intervalMs, options.signal);
+    run = await getAgentRun(runId, options.signal);
+  }
+  return run;
+}
+
+function abortableDelay(delayMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "AbortError") ||
+    (error instanceof Error && error.name === "AbortError")
+  );
 }

@@ -129,7 +129,11 @@ flowchart TD
 - LangGraph `interrupt()` exposes only the three offered crop IDs.
 - `POST /api/v1/conversations/{conversation_id}/select-crop` validates the
   offered crop and queues `Command(resume=...)`.
-- Reopening the existing run stream resumes the same checkpoint thread.
+- The waiting-run to queued-run transition is claimed atomically. Repeating
+  the same selection while that run is queued, running, or completed returns
+  the existing run; a different or stale selection is rejected.
+- Reopening the existing run stream resumes the same checkpoint thread with
+  `thread_id = conversation_id`.
 
 ### `build_season_plan`
 
@@ -197,10 +201,26 @@ The backend emits and tests this order across initial execution and resume:
 7. `crop_selection_required`
 8. `season_plan_created`
 9. `finance_calculated`
-10. `completed`
+10. `final_response_created`
+11. `completed`
 
 Any classified terminal failure emits `failed`. Generic safe node/tool and
 terminal events remain available for detailed trace and replay.
+
+Only one client may atomically claim a queued run for execution, so concurrent
+stream connections cannot execute the same graph invocation twice. Live event
+sequence numbers remain strictly increasing when the same run crosses a
+LangGraph interrupt and resumes. If a client disconnects, the bounded producer
+is allowed to reach and persist its next waiting, completed, or failed
+boundary. A reconnect then polls the authoritative run state and may reopen the
+same route for a canonical replay of persisted milestones, safe step events,
+and exactly the appropriate terminal boundary: `input.required`,
+`completed`/`run.completed`, or `failed`/`run.failed`. Queued and running
+reconnects emit no guessed replay state and are polled until a stable boundary.
+Stable replay IDs begin at the persisted next-live-event cursor and remain
+stable across repeated replay. The route honors `Last-Event-ID`; the frontend
+sends its last live sequence and semantically deduplicates replayed milestone,
+node, tool, input, and terminal events.
 
 ## Safe visible trace
 
