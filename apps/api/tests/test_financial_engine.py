@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
+from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
+from agrisense_api.engines.finance import DeterministicFinancialEngine
+from agrisense_api.engines.repository import InMemoryCropDataRepository
+from agrisense_api.engines.schemas import AreaUnit, FinanceRequest
+from tests.support.crop_engines import crop_bundle
+
+
+@pytest.mark.asyncio
+async def test_finance_formulas_and_farm_size_scaling() -> None:
+    repository = InMemoryCropDataRepository([crop_bundle("wheat")])
+    engine = DeterministicFinancialEngine(repository)
+
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("2"),
+            farm_size_unit=AreaUnit.ACRE,
+        )
+    )
+
+    assert result.total_cost_bdt == Decimal("2000.00")
+    assert result.expected_production_kg == Decimal("200.0000")
+    assert result.revenue_bdt == Decimal("4000.00")
+    assert result.net_profit_bdt == Decimal("2000.00")
+    assert result.roi_percent == Decimal("100.00")
+    assert result.break_even_price_bdt_per_kg == Decimal("10.00")
+    assert result.break_even_yield_total_kg == Decimal("100.0000")
+    assert result.break_even_yield_kg_per_acre == Decimal("50.0000")
+    assert sum(item.amount_bdt for item in result.line_items if item.included_in_total) == (
+        result.total_cost_bdt
+    )
+
+
+@pytest.mark.asyncio
+async def test_hectare_normalizes_to_one_acre() -> None:
+    repository = InMemoryCropDataRepository([crop_bundle("wheat")])
+    engine = DeterministicFinancialEngine(repository)
+
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("0.40468564224"),
+            farm_size_unit=AreaUnit.HECTARE,
+        )
+    )
+
+    assert result.normalized_area_acres == Decimal("1.0000")
+    assert result.total_cost_bdt == Decimal("1000.00")
+
+
+@pytest.mark.asyncio
+async def test_missing_structured_value_blocks_calculation() -> None:
+    crop = crop_bundle("wheat")
+    assert crop.expected_yield is not None
+    broken = replace(crop, expected_yield=replace(crop.expected_yield, value=None))
+    engine = DeterministicFinancialEngine(InMemoryCropDataRepository([broken]))
+
+    with pytest.raises(DeterministicEngineError) as raised:
+        await engine.calculate(
+            FinanceRequest(
+                crop_id="wheat",
+                farm_size=Decimal("1"),
+                farm_size_unit=AreaUnit.ACRE,
+            )
+        )
+
+    assert raised.value.code == EngineErrorCode.MISSING_DATA
+
+
+@pytest.mark.asyncio
+async def test_incompatible_structured_unit_blocks_calculation() -> None:
+    crop = crop_bundle("wheat")
+    assert crop.expected_yield is not None
+    broken = replace(
+        crop,
+        expected_yield=replace(crop.expected_yield, unit="tonnes_per_hectare"),
+    )
+    engine = DeterministicFinancialEngine(InMemoryCropDataRepository([broken]))
+
+    with pytest.raises(DeterministicEngineError) as raised:
+        await engine.calculate(
+            FinanceRequest(
+                crop_id="wheat",
+                farm_size=Decimal("1"),
+                farm_size_unit=AreaUnit.ACRE,
+            )
+        )
+
+    assert raised.value.code == EngineErrorCode.INCOMPATIBLE_UNIT
+    assert "tonnes_per_hectare" not in str(raised.value)
+
+
+@pytest.mark.asyncio
+async def test_engine_output_has_no_secret_fields() -> None:
+    engine = DeterministicFinancialEngine(InMemoryCropDataRepository([crop_bundle("wheat")]))
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("1"),
+            farm_size_unit=AreaUnit.ACRE,
+        )
+    )
+    serialized = result.model_dump_json().lower()
+
+    assert "api_key" not in serialized
+    assert "database_url" not in serialized
+    assert "password" not in serialized

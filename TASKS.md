@@ -94,12 +94,15 @@ Production was not accessed or changed.
 - [x] Verify mocked provider failures use sanitized 503 envelopes and invalid inputs use safe 422 envelopes
 - [x] Run a live Mymensingh location-to-weather smoke test against both public providers
 - [ ] Implement optional SoilGrids enrichment with strict rate limit
-- [ ] Implement source-backed crop reference loader
-- [ ] Implement deterministic crop ranking
-- [ ] Implement deterministic financial calculator
-- [ ] Implement dated season-plan builder
-- [ ] Add unit normalization for acre/hectare, kg, BDT, mm, Celsius
-- [ ] Add transparent formulas and source IDs to outputs
+- [x] Implement source-backed relational crop repository
+- [x] Implement deterministic crop ranking
+- [x] Implement deterministic financial calculator
+- [x] Implement dated season-plan builder
+- [x] Implement deterministic weather-risk flags
+- [x] Add unit normalization for acre/hectare, kg, BDT, mm, Celsius
+- [x] Add transparent formulas, assumptions, score components, and source IDs
+- [-] Add crop-specific structured soil compatibility records; current ranking
+  uses an explicit neutral soil component rather than inventing agronomic mappings
 
 ## Phase 5 — LangGraph Tier 0 flow
 

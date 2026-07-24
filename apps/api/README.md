@@ -3,8 +3,9 @@
 The API contains the async FastAPI/Neon foundation, a bounded LangGraph intake
 and trace skeleton, the Phase 3 seven-crop RAG/memory foundation, and standalone
 Bangladesh location/weather APIs. The RAG and real provider services are not
-yet wired into the agent graph. Crop scoring, finance, and calendar tools
-remain outside this phase.
+yet wired into the agent graph. Typed deterministic crop ranking, finance,
+season-calendar, and weather-risk services are available under
+`agrisense_api.engines` but remain outside the graph and HTTP API.
 
 ## Requirements
 
@@ -99,6 +100,34 @@ Real ingestion uses `DATABASE_URL` and `OPENAI_API_KEY`. The importer preserves
 blank values as null, upserts by natural IDs and content hashes, prevents
 duplicate chunk content, and keeps RAG text out of numeric calculations.
 Automated tests use deterministic fake 1536-dimensional embeddings.
+
+## Deterministic engines
+
+The service-level implementations are:
+
+- `DeterministicCropRankingEngine`
+- `DeterministicFinancialEngine`
+- `DeterministicSeasonCalendarEngine`
+- `DeterministicWeatherRiskEngine`
+- `SqlAlchemyCropDataRepository`
+
+They read only the relational Phase 3 crop tables. RAG chunks are never parsed
+for numeric values. Financial arithmetic uses `Decimal`; missing values,
+unsupported units, conflicting totals, incompatible seasons, and undated
+required schedule records raise classified safe errors rather than becoming
+zero.
+
+Ranking evaluates every active crop and returns at least three complete
+candidates with a stable score breakdown, assumptions, source IDs, weather
+risks, and farm-size-scaled finance estimates. The current dataset has no
+crop-specific structured soil compatibility rows, so confirmed soil receives a
+transparent neutral component until sourced relational records are added.
+
+The season-calendar engine uses structured planting windows, maturity ranges,
+fertilizer totals, and irrigation offsets. The preparation lead time and
+season-total fertilizer planning anchor are explicit deterministic assumptions.
+No engine is wired into LangGraph, persistence routes, or the frontend in this
+branch.
 
 ## Database conventions
 

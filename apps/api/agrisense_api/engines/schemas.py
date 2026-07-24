@@ -1,0 +1,189 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from enum import StrEnum
+
+from pydantic import Field, field_validator
+
+from agrisense_api.schemas.common import APIModel
+
+
+class AreaUnit(StrEnum):
+    ACRE = "acre"
+    HECTARE = "hectare"
+
+
+class WaterAvailability(StrEnum):
+    RAINFED = "rainfed"
+    LIMITED = "limited"
+    MODERATE = "moderate"
+    RELIABLE = "reliable"
+
+
+class WeatherRiskCode(StrEnum):
+    HEAVY_RAIN = "heavy_rain"
+    MODERATE_RAIN = "moderate_rain"
+    IRRIGATION_REDUCTION = "irrigation_reduction"
+    FERTILIZER_AVOIDANCE = "fertilizer_avoidance"
+    HIGH_WIND = "high_wind"
+    HIGH_TEMPERATURE = "high_temperature"
+    STALE_WEATHER_DATA = "stale_weather_data"
+
+
+class WeatherObservation(APIModel):
+    observed_at: datetime
+    temperature_c: Decimal
+    forecast_precipitation_mm: Decimal = Field(ge=0)
+    max_daily_rain_mm: Decimal = Field(ge=0)
+    max_wind_kph: Decimal = Field(ge=0)
+    is_stale: bool = False
+
+
+class WeatherRiskRequest(APIModel):
+    weather: WeatherObservation
+
+
+class WeatherRisk(APIModel):
+    code: WeatherRiskCode
+    severity: str
+    observed_value: Decimal | None = None
+    unit: str | None = None
+    message: str
+
+
+class WeatherRiskResponse(APIModel):
+    risks: list[WeatherRisk]
+    codes: list[WeatherRiskCode]
+    assumptions: list[str]
+
+
+class FinanceRequest(APIModel):
+    crop_id: str = Field(min_length=1, max_length=100)
+    farm_size: Decimal = Field(gt=0)
+    farm_size_unit: AreaUnit
+
+
+class FinancialLineItem(APIModel):
+    record_id: str
+    category: str
+    item_name: str
+    amount_bdt_per_acre: Decimal
+    amount_bdt: Decimal
+    included_in_total: bool
+    source_ids: list[str]
+
+
+class FinancialProjectionResult(APIModel):
+    crop_id: str
+    crop: str
+    normalized_area_acres: Decimal
+    line_items: list[FinancialLineItem]
+    subtotal_bdt: Decimal
+    total_cost_bdt: Decimal
+    expected_yield_kg_per_acre: Decimal
+    expected_production_kg: Decimal
+    selling_price_bdt_per_kg: Decimal
+    revenue_bdt: Decimal
+    net_profit_bdt: Decimal
+    roi_percent: Decimal
+    break_even_price_bdt_per_kg: Decimal
+    break_even_yield_total_kg: Decimal
+    break_even_yield_kg_per_acre: Decimal
+    source_ids: list[str]
+    assumptions: list[str]
+    formula_version: str = "deterministic-finance-v1"
+
+
+class CropRankingRequest(APIModel):
+    season: str = Field(min_length=1, max_length=100)
+    soil_type: str = Field(min_length=1, max_length=100)
+    water_availability: WaterAvailability
+    budget_bdt: Decimal = Field(ge=0)
+    farm_size: Decimal = Field(gt=0)
+    farm_size_unit: AreaUnit
+    weather: WeatherObservation
+    top_k: int = Field(default=3, ge=3, le=7)
+
+    @field_validator("season", "soil_type")
+    @classmethod
+    def strip_nonempty_text(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("value must not be blank")
+        return stripped
+
+
+class CropScoreBreakdown(APIModel):
+    season: Decimal
+    soil: Decimal
+    water: Decimal
+    budget: Decimal
+    weather: Decimal
+    profitability: Decimal
+
+
+class RankedCrop(APIModel):
+    rank: int = Field(ge=1)
+    crop_id: str
+    crop: str
+    suitability_score: Decimal = Field(ge=0, le=100)
+    score_breakdown: CropScoreBreakdown
+    water_need_mm: Decimal
+    risk_level: str
+    weather_risk_codes: list[WeatherRiskCode]
+    estimated_cost_bdt: Decimal
+    estimated_profit_bdt: Decimal
+    expected_yield_kg: Decimal
+    assumptions: list[str]
+    source_ids: list[str]
+
+
+class CropRankingResponse(APIModel):
+    evaluated_crop_count: int
+    ranked_crops: list[RankedCrop]
+    blocked_crops: dict[str, str]
+    deterministic_policy_version: str = "crop-ranking-v1"
+
+
+class CalendarRequest(APIModel):
+    crop_id: str = Field(min_length=1, max_length=100)
+    season: str = Field(min_length=1, max_length=100)
+    planting_date: date
+    farm_size: Decimal = Field(gt=0)
+    farm_size_unit: AreaUnit
+    weather: WeatherObservation
+
+
+class CalendarActivityType(StrEnum):
+    PREPARATION = "preparation"
+    PLANTING = "planting"
+    FERTILIZER = "fertilizer"
+    IRRIGATION = "irrigation"
+    HARVEST = "harvest"
+
+
+class CalendarActivity(APIModel):
+    sequence: int = Field(ge=1)
+    activity_type: CalendarActivityType
+    title: str
+    scheduled_date: date
+    quantity: Decimal | None = None
+    unit: str | None = None
+    source_ids: list[str]
+    weather_affected: bool
+    weather_risk_codes: list[WeatherRiskCode]
+    assumptions: list[str]
+
+
+class CalendarResult(APIModel):
+    crop_id: str
+    crop: str
+    season: str
+    planting_date: date
+    harvest_date: date
+    normalized_area_acres: Decimal
+    activities: list[CalendarActivity]
+    source_ids: list[str]
+    assumptions: list[str]
+    deterministic_policy_version: str = "season-calendar-v1"

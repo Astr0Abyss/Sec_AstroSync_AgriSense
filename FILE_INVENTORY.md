@@ -1,7 +1,7 @@
 # File Inventory
 
 This inventory lists the intentional, non-ignored repository files through the
-Phase 3 RAG/memory foundation and the location/weather API feature.
+Phase 3 RAG/memory foundation, location/weather APIs, and deterministic engines.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -51,6 +51,17 @@ through `.gitignore`.
 - `apps/api/agrisense_api/db/models/__init__.py`
 - `apps/api/agrisense_api/db/models/crop_data.py`
 - `apps/api/agrisense_api/db/models/entities.py`
+- `apps/api/agrisense_api/engines/__init__.py`
+- `apps/api/agrisense_api/engines/calendar.py`
+- `apps/api/agrisense_api/engines/errors.py`
+- `apps/api/agrisense_api/engines/finance.py`
+- `apps/api/agrisense_api/engines/interfaces.py`
+- `apps/api/agrisense_api/engines/ranking.py`
+- `apps/api/agrisense_api/engines/records.py`
+- `apps/api/agrisense_api/engines/repository.py`
+- `apps/api/agrisense_api/engines/schemas.py`
+- `apps/api/agrisense_api/engines/units.py`
+- `apps/api/agrisense_api/engines/weather_risk.py`
 - `apps/api/agrisense_api/memory/__init__.py`
 - `apps/api/agrisense_api/memory/repository.py`
 - `apps/api/agrisense_api/providers/__init__.py`
@@ -92,21 +103,27 @@ through `.gitignore`.
 - `apps/api/tests/conftest.py`
 - `apps/api/tests/support/__init__.py`
 - `apps/api/tests/support/tracing.py`
+- `apps/api/tests/support/crop_engines.py`
 - `apps/api/tests/test_agent_workflow.py`
 - `apps/api/tests/test_config.py`
+- `apps/api/tests/test_crop_ranking_engine.py`
 - `apps/api/tests/test_cors.py`
 - `apps/api/tests/test_database_url.py`
 - `apps/api/tests/test_errors_and_middleware.py`
+- `apps/api/tests/test_financial_engine.py`
 - `apps/api/tests/test_health.py`
 - `apps/api/tests/test_intake.py`
 - `apps/api/tests/test_intent_routing.py`
 - `apps/api/tests/test_location.py`
 - `apps/api/tests/test_memory_repository.py`
+- `apps/api/tests/test_calendar_engine.py`
 - `apps/api/tests/test_phase3_handoff.py`
 - `apps/api/tests/test_rag_retrieval.py`
 - `apps/api/tests/test_real_database_readiness.py`
+- `apps/api/tests/test_real_deterministic_engines.py`
 - `apps/api/tests/test_real_memory_repository.py`
 - `apps/api/tests/test_weather.py`
+- `apps/api/tests/test_weather_risk_engine.py`
 
 ## Next.js application
 

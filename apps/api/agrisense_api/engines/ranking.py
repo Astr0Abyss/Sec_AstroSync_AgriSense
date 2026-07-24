@@ -1,0 +1,304 @@
+from __future__ import annotations
+
+import re
+from decimal import ROUND_HALF_UP, Decimal
+
+from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
+from agrisense_api.engines.finance import calculate_finance
+from agrisense_api.engines.interfaces import CropDataRepository
+from agrisense_api.engines.records import CropBundle, RequirementRecord
+from agrisense_api.engines.schemas import (
+    CropRankingRequest,
+    CropRankingResponse,
+    CropScoreBreakdown,
+    FinanceRequest,
+    RankedCrop,
+    WaterAvailability,
+    WeatherRiskCode,
+    WeatherRiskRequest,
+)
+from agrisense_api.engines.weather_risk import DeterministicWeatherRiskEngine
+
+SCORE = Decimal("0.01")
+
+
+def _score(value: Decimal) -> Decimal:
+    return max(Decimal("0"), min(Decimal("100"), value)).quantize(
+        SCORE,
+        rounding=ROUND_HALF_UP,
+    )
+
+
+def _component(value: Decimal, maximum: Decimal) -> Decimal:
+    return max(Decimal("0"), min(maximum, value)).quantize(
+        SCORE,
+        rounding=ROUND_HALF_UP,
+    )
+
+
+def _normalize_season(value: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
+
+
+def _season_matches(crop_season: str, requested: str) -> bool:
+    requested_normalized = _normalize_season(requested)
+    return requested_normalized in {
+        _normalize_season(part) for part in re.split(r"[/,]", crop_season)
+    }
+
+
+def _required_requirement(
+    crop: CropBundle,
+    parameter: str,
+) -> RequirementRecord:
+    records = [record for record in crop.requirements if record.parameter == parameter]
+    if not records:
+        raise DeterministicEngineError(
+            code=EngineErrorCode.MISSING_DATA,
+            message="A required structured crop requirement is missing.",
+            details={"crop_id": crop.crop_id, "parameter": parameter},
+        )
+    return records[0]
+
+
+def _water_score(
+    availability: WaterAvailability,
+    water_need_mm: Decimal,
+    forecast_precipitation_mm: Decimal,
+) -> Decimal:
+    if availability == WaterAvailability.RELIABLE:
+        return Decimal("20")
+    if availability == WaterAvailability.MODERATE:
+        if water_need_mm <= Decimal("750"):
+            return Decimal("20")
+        if water_need_mm <= Decimal("1300"):
+            return Decimal("12")
+        return Decimal("5")
+    if availability == WaterAvailability.LIMITED:
+        if water_need_mm <= Decimal("500"):
+            return Decimal("20")
+        if water_need_mm <= Decimal("750"):
+            return Decimal("10")
+        return Decimal("0")
+    if forecast_precipitation_mm >= Decimal("20") and water_need_mm <= Decimal("750"):
+        return Decimal("12")
+    if water_need_mm <= Decimal("500"):
+        return Decimal("8")
+    return Decimal("0")
+
+
+def _temperature_score(crop: CropBundle, temperature_c: Decimal) -> tuple[Decimal, list[str]]:
+    records = [record for record in crop.requirements if record.parameter == "air_temperature"]
+    if not records:
+        return (
+            Decimal("8"),
+            ["No structured air-temperature range exists; a neutral weather score was used."],
+        )
+    record = records[0]
+    if record.unit != "Celsius":
+        raise DeterministicEngineError(
+            code=EngineErrorCode.INCOMPATIBLE_UNIT,
+            message="The structured temperature requirement uses an incompatible unit.",
+            details={"crop_id": crop.crop_id, "unit": record.unit},
+        )
+    if record.value_min is None or record.value_max is None:
+        raise DeterministicEngineError(
+            code=EngineErrorCode.MISSING_DATA,
+            message="The structured temperature range is incomplete.",
+            details={"crop_id": crop.crop_id},
+        )
+    if record.value_min <= temperature_c <= record.value_max:
+        return Decimal("15"), []
+    distance = min(abs(temperature_c - record.value_min), abs(temperature_c - record.value_max))
+    if distance <= Decimal("3"):
+        return Decimal("8"), ["Forecast temperature is close to the structured range."]
+    return Decimal("0"), ["Forecast temperature is outside the structured range."]
+
+
+def _profitability_score(roi_percent: Decimal) -> Decimal:
+    if roi_percent >= Decimal("50"):
+        return Decimal("10")
+    if roi_percent >= Decimal("0"):
+        return Decimal("7.5")
+    if roi_percent >= Decimal("-25"):
+        return Decimal("4")
+    return Decimal("0")
+
+
+class DeterministicCropRankingEngine:
+    def __init__(
+        self,
+        repository: CropDataRepository,
+        *,
+        weather_risk_engine: DeterministicWeatherRiskEngine | None = None,
+    ) -> None:
+        self._repository = repository
+        self._weather_risk_engine = weather_risk_engine or DeterministicWeatherRiskEngine()
+
+    async def rank(self, request: CropRankingRequest) -> CropRankingResponse:
+        crops = await self._repository.list_active_crops()
+        weather_risks = self._weather_risk_engine.evaluate(
+            WeatherRiskRequest(weather=request.weather)
+        )
+        candidates: list[RankedCrop] = []
+        blocked: dict[str, str] = {}
+
+        for crop in crops:
+            try:
+                candidates.append(self._evaluate_crop(crop, request, weather_risks.codes))
+            except DeterministicEngineError as exc:
+                blocked[crop.crop_id] = exc.code.value
+
+        if len(candidates) < 3:
+            raise DeterministicEngineError(
+                code=EngineErrorCode.INSUFFICIENT_CANDIDATES,
+                message="Fewer than three crops have complete compatible structured records.",
+                details={"eligible_count": len(candidates), "blocked_crops": sorted(blocked)},
+            )
+
+        candidates.sort(key=lambda item: (-item.suitability_score, item.crop_id))
+        selected = candidates[: request.top_k]
+        ranked = [item.model_copy(update={"rank": rank}) for rank, item in enumerate(selected, 1)]
+        return CropRankingResponse(
+            evaluated_crop_count=len(crops),
+            ranked_crops=ranked,
+            blocked_crops=blocked,
+        )
+
+    def _evaluate_crop(
+        self,
+        crop: CropBundle,
+        request: CropRankingRequest,
+        risk_codes: list[WeatherRiskCode],
+    ) -> RankedCrop:
+        finance = calculate_finance(
+            crop,
+            FinanceRequest(
+                crop_id=crop.crop_id,
+                farm_size=request.farm_size,
+                farm_size_unit=request.farm_size_unit,
+            ),
+        )
+        water_requirement = _required_requirement(crop, "total_seasonal_water")
+        if water_requirement.unit != "mm":
+            raise DeterministicEngineError(
+                code=EngineErrorCode.INCOMPATIBLE_UNIT,
+                message="The structured water requirement uses an incompatible unit.",
+                details={"crop_id": crop.crop_id, "unit": water_requirement.unit},
+            )
+        if water_requirement.value is None:
+            raise DeterministicEngineError(
+                code=EngineErrorCode.MISSING_DATA,
+                message="The structured seasonal water value is missing.",
+                details={"crop_id": crop.crop_id},
+            )
+        if water_requirement.value <= 0:
+            raise DeterministicEngineError(
+                code=EngineErrorCode.INVALID_INPUT,
+                message="The structured seasonal water value must be positive.",
+                details={"crop_id": crop.crop_id},
+            )
+
+        season_score = (
+            Decimal("25") if _season_matches(crop.primary_season, request.season) else Decimal("0")
+        )
+        soil_score = Decimal("5")
+        water_score = _water_score(
+            request.water_availability,
+            water_requirement.value,
+            request.weather.forecast_precipitation_mm,
+        )
+        if finance.total_cost_bdt <= request.budget_bdt:
+            budget_score = Decimal("20")
+        else:
+            budget_score = (request.budget_bdt / finance.total_cost_bdt) * Decimal("20")
+
+        weather_score, weather_assumptions = _temperature_score(
+            crop,
+            request.weather.temperature_c,
+        )
+        weather_penalty = Decimal("0")
+        if WeatherRiskCode.STALE_WEATHER_DATA in risk_codes:
+            weather_penalty += Decimal("8")
+        if WeatherRiskCode.HEAVY_RAIN in risk_codes:
+            weather_penalty += Decimal("4")
+        if WeatherRiskCode.HIGH_TEMPERATURE in risk_codes:
+            weather_penalty += Decimal("3")
+        if WeatherRiskCode.HIGH_WIND in risk_codes:
+            weather_penalty += Decimal("2")
+        weather_score = max(Decimal("0"), weather_score - weather_penalty)
+        profitability_score = _profitability_score(finance.roi_percent)
+
+        breakdown = CropScoreBreakdown(
+            season=_component(season_score, Decimal("25")),
+            soil=_component(soil_score, Decimal("10")),
+            water=_component(water_score, Decimal("20")),
+            budget=_component(budget_score, Decimal("20")),
+            weather=_component(weather_score, Decimal("15")),
+            profitability=_component(profitability_score, Decimal("10")),
+        )
+        total = sum(
+            (
+                breakdown.season,
+                breakdown.soil,
+                breakdown.water,
+                breakdown.budget,
+                breakdown.weather,
+                breakdown.profitability,
+            ),
+            Decimal("0"),
+        )
+        risk_level = crop.risk_level or "unknown"
+        if any(
+            code
+            in {
+                WeatherRiskCode.HEAVY_RAIN,
+                WeatherRiskCode.HIGH_TEMPERATURE,
+                WeatherRiskCode.HIGH_WIND,
+                WeatherRiskCode.STALE_WEATHER_DATA,
+            }
+            for code in risk_codes
+        ):
+            risk_level = "high"
+
+        source_ids = sorted(
+            {
+                *crop.master_source_ids,
+                *water_requirement.source_ids,
+                *finance.source_ids,
+                *(
+                    source
+                    for record in crop.requirements
+                    if record.parameter == "air_temperature"
+                    for source in record.source_ids
+                ),
+            }
+        )
+        assumptions = [
+            "Season, water, budget, weather, and profitability use fixed policy weights.",
+            (
+                f"Soil input '{request.soil_type}' was confirmed, but the structured dataset "
+                "has no crop-specific soil compatibility records; every crop receives the same "
+                "neutral soil score."
+            ),
+            "Live forecast rain informs near-term risk but is not extrapolated to seasonal supply.",
+            *weather_assumptions,
+        ]
+        if season_score == 0:
+            assumptions.append("The requested season does not match the crop's structured season.")
+
+        return RankedCrop(
+            rank=1,
+            crop_id=crop.crop_id,
+            crop=crop.crop,
+            suitability_score=_score(total),
+            score_breakdown=breakdown,
+            water_need_mm=water_requirement.value,
+            risk_level=risk_level,
+            weather_risk_codes=risk_codes,
+            estimated_cost_bdt=finance.total_cost_bdt,
+            estimated_profit_bdt=finance.net_profit_bdt,
+            expected_yield_kg=finance.expected_production_kg,
+            assumptions=assumptions,
+            source_ids=source_ids,
+        )
