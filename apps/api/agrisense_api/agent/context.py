@@ -362,8 +362,11 @@ class SqlConversationContextRepository:
         await self._session.flush()
 
         selected = recommendation_by_crop[str(state["selected_crop_id"])]
-        sowing_window_start = date.fromisoformat(calendar.planting_window_start)
-        sowing_window_end = date.fromisoformat(calendar.planting_window_end)
+        sowing_window_start, sowing_window_end = _anchored_planting_window(
+            calendar.planting_window_start,
+            calendar.planting_window_end,
+            calendar.planting_date,
+        )
         plan = SeasonPlan(
             id=uuid4(),
             conversation_id=conversation_id,
@@ -448,6 +451,30 @@ class SqlConversationContextRepository:
         )
         self._session.add(projection)
         await self._session.commit()
+
+
+def _anchored_planting_window(
+    start_month_day: str,
+    end_month_day: str,
+    planting_date: date | None,
+) -> tuple[date | None, date | None]:
+    """Anchor a sourced month/day window only when its year is farmer-confirmed."""
+    if planting_date is None:
+        return None, None
+
+    start_month, start_day = (int(part) for part in start_month_day.split("-", 1))
+    end_month, end_day = (int(part) for part in end_month_day.split("-", 1))
+    crosses_year = (end_month, end_day) < (start_month, start_day)
+    for start_year in (
+        planting_date.year - 1,
+        planting_date.year,
+        planting_date.year + 1,
+    ):
+        start = date(start_year, start_month, start_day)
+        end = date(start_year + int(crosses_year), end_month, end_day)
+        if start <= planting_date <= end:
+            return start, end
+    return None, None
 
 
 class InMemoryConversationContextRepository:

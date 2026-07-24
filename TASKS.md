@@ -127,7 +127,7 @@ backend pytest reports
 - [x] Implement dated season-plan builder
 - [x] Persist sourced sowing-window boundaries without inventing a chosen
   planting date; relative activities may keep null scheduled dates through
-  reviewed Alembic revision `20260725_0004`.
+  reviewed Alembic revision `20260725_0005`.
 - [x] Implement deterministic weather-risk flags
 - [x] Add unit normalization for acre/hectare, kg, BDT, mm, Celsius
 - [x] Add transparent formulas, assumptions, score components, and source IDs

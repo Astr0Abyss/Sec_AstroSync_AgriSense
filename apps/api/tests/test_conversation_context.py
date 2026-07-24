@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agrisense_api.agent.context import (
     SqlConversationContextRepository,
+    _anchored_planting_window,
     long_term_memory_enabled,
 )
 from agrisense_api.agent.state import AgriSenseState
@@ -104,6 +106,18 @@ def test_long_term_memory_gate_requires_account_subject() -> None:
     assert not long_term_memory_enabled("anonymous:farmer-session")
     assert not long_term_memory_enabled("ANONYMOUS:farmer-session")
     assert long_term_memory_enabled("account:farmer-123")
+
+
+def test_planting_window_year_is_not_invented() -> None:
+    assert _anchored_planting_window("11-15", "12-15", None) == (None, None)
+
+
+def test_planting_window_uses_confirmed_planting_year() -> None:
+    assert _anchored_planting_window(
+        "11-15",
+        "02-15",
+        date(2026, 12, 1),
+    ) == (date(2026, 11, 15), date(2027, 2, 15))
 
 
 @pytest.mark.asyncio

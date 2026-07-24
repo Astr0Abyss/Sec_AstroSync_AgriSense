@@ -690,8 +690,8 @@ class SeasonPlan(Base):
     status: Mapped[str] = mapped_column(
         sa.String(24), nullable=False, server_default=sa.text("'draft'")
     )
-    sowing_window_start: Mapped[date] = mapped_column(sa.Date, nullable=False)
-    sowing_window_end: Mapped[date] = mapped_column(sa.Date, nullable=False)
+    sowing_window_start: Mapped[date | None] = mapped_column(sa.Date)
+    sowing_window_end: Mapped[date | None] = mapped_column(sa.Date)
     chosen_sowing_date: Mapped[date | None] = mapped_column(sa.Date)
     estimated_harvest_date: Mapped[date | None] = mapped_column(sa.Date)
     plan_version: Mapped[int] = mapped_column(

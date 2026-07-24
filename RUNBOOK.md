@@ -107,7 +107,7 @@ sudo certbot renew --dry-run
 - Use `DATABASE_URL` for runtime.
 - Use `DATABASE_URL_DIRECT` for Alembic and ingestion.
 - Never print connection strings.
-- Current authorized Alembic revision: `20260725_0004`.
+- Current authorized Alembic revision: `20260725_0005`.
 - Do not apply a future migration without explicit approval.
 
 ## Deployment gate

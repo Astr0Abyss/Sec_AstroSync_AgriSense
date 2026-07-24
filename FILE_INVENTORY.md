@@ -115,6 +115,7 @@ through `.gitignore`.
 - `apps/api/alembic/versions/20260724_0002_phase3_rag_crop_memory.py`
 - `apps/api/alembic/versions/20260725_0003_user_accounts.py`
 - `apps/api/alembic/versions/20260725_0004_nullable_activity_dates.py`
+- `apps/api/alembic/versions/20260725_0005_nullable_sowing_window_year.py`
 
 ## Backend tests
 

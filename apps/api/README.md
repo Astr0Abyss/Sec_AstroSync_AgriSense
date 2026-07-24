@@ -213,7 +213,9 @@ Domain models inherit from `agrisense_api.db.base.Base`. Alembic uses that
 shared `Base.metadata`. The authorized production target is verified at
 `20260724_0002`. Revision `20260725_0003` adds Robi/Airtel farmer accounts and
 revocable sessions. Revision `20260725_0004` allows null activity dates when
-the source supports a planting window but not an exact date. Production
+the source supports a planting window but not an exact date. Revision
+`20260725_0005` keeps the window year null until a farmer-confirmed planting
+date can anchor the sourced month/day range. Production
 migrations require explicit review and authorization.
 
 The session dependency is `agrisense_api.db.session.get_db_session`. It owns
