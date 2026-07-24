@@ -212,8 +212,9 @@ Phase 3 runtime ingestion and retrieval use `DATABASE_URL`.
 Domain models inherit from `agrisense_api.db.base.Base`. Alembic uses that
 shared `Base.metadata`. The authorized production target is verified at
 `20260724_0002`. Revision `20260725_0003` adds Robi/Airtel farmer accounts and
-revocable sessions and is applied to the approved Neon development database.
-Production migration still requires separate review and authorization.
+revocable sessions. Revision `20260725_0004` allows null activity dates when
+the source supports a planting window but not an exact date. Production
+migrations require explicit review and authorization.
 
 The session dependency is `agrisense_api.db.session.get_db_session`. It owns
 session cleanup but deliberately does not auto-commit; deterministic service or

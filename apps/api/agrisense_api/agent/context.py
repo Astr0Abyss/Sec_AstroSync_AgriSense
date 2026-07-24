@@ -362,6 +362,8 @@ class SqlConversationContextRepository:
         await self._session.flush()
 
         selected = recommendation_by_crop[str(state["selected_crop_id"])]
+        sowing_window_start = date.fromisoformat(calendar.planting_window_start)
+        sowing_window_end = date.fromisoformat(calendar.planting_window_end)
         plan = SeasonPlan(
             id=uuid4(),
             conversation_id=conversation_id,
@@ -371,8 +373,8 @@ class SqlConversationContextRepository:
             crop_code=calendar.crop_id,
             crop_name=calendar.crop,
             status="draft",
-            sowing_window_start=calendar.planting_date,
-            sowing_window_end=calendar.planting_date,
+            sowing_window_start=sowing_window_start,
+            sowing_window_end=sowing_window_end,
             chosen_sowing_date=calendar.planting_date,
             estimated_harvest_date=calendar.harvest_date,
             source_chunk_ids=calendar.source_ids,

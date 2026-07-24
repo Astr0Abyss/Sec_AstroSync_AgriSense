@@ -32,7 +32,7 @@ flowchart LR
     API -->|"progress SSE"| SSE["Safe workflow progress<br/>COMPLETE backend"]
     SSE -.-> WEB
     API --> DB["Async SQLAlchemy + authorized Neon<br/>COMPLETE"]
-    DB --> MIG["Alembic 0001 + 0002 + 0003<br/>applied to development"]
+    DB --> MIG["Alembic 0001 through 0004<br/>reviewed"]
 
     API --> GRAPH["Controlled LangGraph Tier 0 workflow<br/>COMPLETE backend"]
     GRAPH --> NODES["Intake, location, evidence, planning nodes<br/>COMPLETE"]
@@ -82,7 +82,7 @@ verified; bdapps remains untouched.
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
 | Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts`, `apps/web/lib/conversation-session.ts`, `apps/web/tests/` | The live conversation route creates a thread, accepts plain-language starts and replies, never guesses a missing farm-size unit, normalizes the backend's authoritative collected-intake snapshot, uses abortable mutations and SSE, polls/replays after disconnect, deduplicates canonical milestones, restores same-tab IDs and intake from versioned `sessionStorage`, and offers a clean start-over after terminal failure. It handles location/crop interrupts and renders weather, three crops, score/finance assumptions, RAG citations, calendar, and trace ID. Trace loading is outside the farmer-visible result path. |
-| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` / `20260725_0003` | All three reviewed revisions are applied to the approved Neon development database. Production was not modified. |
+| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` through `20260725_0004` | Revision `0004` preserves null activity dates when only a sourced planting window is supported; its explicit downgrade anchors legacy non-null rows to the plan window start. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `schemas/agent.py`, `apps/web/lib/agent-api.ts`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Health/readiness/error contracts and all Tier 0 agent safe-output variants are typed in Pydantic/OpenAPI and mirrored by strict frontend types. Unimplemented standalone plan/recommendation routes remain explicitly planned. |
 | Active conversation memory | **COMPLETE** | `agent/checkpoint.py`, `agent/context.py`, `api/routes/conversations.py`, integration tests | `conversation_id` is the LangGraph `thread_id`; anonymous conversation/profile/message state, checkpoints, and final results support same-thread turns and same-tab restoration. |
 | Cross-session farmer memory | **FOUNDATION** | `auth/`, `api/routes/auth.py`, `agent/context.py`, `memory/repository.py`, `apps/web/app/signup/`, `signin/`, `profile/` | Robi/Airtel signup, sign-in, profile editing, hashed/revocable sessions, and authenticated conversation hydration are implemented, and revision `0003` is applied to Neon development. A farmer-driven local UI journey remains the final acceptance check. |

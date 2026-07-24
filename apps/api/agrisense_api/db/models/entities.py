@@ -738,8 +738,8 @@ class SeasonActivity(Base):
     activity_type: Mapped[str] = mapped_column(sa.String(64), nullable=False)
     title: Mapped[str] = mapped_column(sa.String(200), nullable=False)
     description: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    scheduled_start: Mapped[date] = mapped_column(sa.Date, nullable=False)
-    scheduled_end: Mapped[date] = mapped_column(sa.Date, nullable=False)
+    scheduled_start: Mapped[date | None] = mapped_column(sa.Date)
+    scheduled_end: Mapped[date | None] = mapped_column(sa.Date)
     quantity: Mapped[Decimal | None] = mapped_column(sa.Numeric(14, 4))
     unit: Mapped[str | None] = mapped_column(sa.String(64))
     dependencies: Mapped[list[dict[str, Any]]] = mapped_column(
