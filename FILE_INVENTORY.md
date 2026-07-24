@@ -73,6 +73,27 @@ through `.gitignore`.
 - `apps/web/app/globals.css`
 - `apps/web/app/layout.tsx`
 - `apps/web/app/page.tsx`
+- `apps/web/app/error.tsx`
+- `apps/web/app/loading.tsx`
+- `apps/web/app/not-found.tsx`
+- `apps/web/app/conversation/page.tsx`
+- `apps/web/app/recommendations/page.tsx`
+- `apps/web/app/plans/[planId]/page.tsx`
+- `apps/web/app/traces/[runId]/page.tsx`
+- `apps/web/app/system/page.tsx`
+- `apps/web/components/app-shell.tsx`
+- `apps/web/components/fixture-notice.tsx`
+- `apps/web/components/page-header.tsx`
+- `apps/web/components/chat/intake-chat.tsx`
+- `apps/web/components/crops/crop-comparison.tsx`
+- `apps/web/components/calendar/season-calendar.tsx`
+- `apps/web/components/finance/financial-projection.tsx`
+- `apps/web/components/trace/agent-trace.tsx`
+- `apps/web/components/system/system-status.tsx`
+- `apps/web/components/states/state-gallery.tsx`
+- `apps/web/components/states/state-panel.tsx`
+- `apps/web/lib/mock-fixtures.ts`
+- `apps/web/lib/use-sse-progress.ts`
 
 ## Shared contracts
 

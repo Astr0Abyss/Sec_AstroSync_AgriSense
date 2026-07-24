@@ -117,18 +117,23 @@ been applied.
 
 ## Phase 6 — Frontend Tier 0
 
-- [ ] Farmer conversation page
-- [ ] Intake progress/missing-field view
-- [ ] Three-crop comparison cards
-- [ ] Crop selection action
-- [ ] Dated season calendar
-- [ ] Itemized financial table with editable prices
+- [x] Farmer conversation page shell with isolated mock messages
+- [x] Intake progress/missing-field view with correction boundary
+- [x] Three-crop comparison cards with visible score components
+- [x] Local crop selection preview; live graph resume remains pending
+- [x] Dated season calendar/timeline fixture
+- [x] Itemized financial table with editable fixture inputs; browser
+  calculations are intentionally disabled
 - [ ] Source/citation drawer
-- [ ] Weather evidence card with attribution
-- [ ] Agent trace panel
-- [ ] Error/retry states
+- [x] Weather evidence card with explicit fixture and provider attribution
+- [x] Agent trace panel with reusable contract-shaped mock SSE replay
+- [x] Loading, empty, error, retry, and unavailable states
 - [ ] Bengali/English text toggle if time remains
-- [ ] Mobile responsive layout
+- [x] Mobile responsive layout
+- [ ] Replace product fixtures with generated OpenAPI types and live Tier 0
+  endpoints after backend contracts are implemented
+- [ ] Connect the progress hook to the live SSE endpoint and verify ordering,
+  failure, resume, and sanitization behavior
 
 ## Phase 7 — Integration and production
 

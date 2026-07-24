@@ -1,5 +1,23 @@
 # Frontend UX and Agent Trace
 
+## Current implementation boundary
+
+The responsive Tier 0 frontend shell is implemented in `apps/web` with:
+
+- overview, conversation, recommendations, plan/finance, trace, and system
+  routes
+- isolated and explicitly labeled product fixtures
+- the existing shared health/readiness/error/status contracts
+- a reusable frontend progress hook that replays contract-shaped mock SSE
+  events
+- visible loading, empty, error, unavailable, and route error states
+
+Only `GET /health` and `GET /ready` are live requests. Recommendation, weather,
+RAG, plan, finance, selection, and trace values are UI fixtures; the shell does
+not implement backend calculations or claim that a graph run occurred. Live
+OpenAPI-generated domain types, API integration, and EventSource transport
+remain planned.
+
 ## Priority
 
 The challenge says not to overinvest in UI. Build a clear, trustworthy, responsive interface rather than many pages.

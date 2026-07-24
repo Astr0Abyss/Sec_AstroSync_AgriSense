@@ -1,6 +1,6 @@
 # AgriSense AI web
 
-Minimal Next.js App Router foundation for the farmer-facing dashboard.
+Responsive Next.js App Router Tier 0 experience shell for farmers and judges.
 
 ## Requirements
 
@@ -32,6 +32,19 @@ pnpm web:typecheck
 pnpm web:build
 ```
 
-The page requests `GET /health` and `GET /ready`, displays checking and
-unavailable states, and leaves the Tier 0 product views as explicit
-placeholders.
+## Routes
+
+| Route | Shell responsibility |
+|---|---|
+| `/` | Tier 0 workflow overview and fixture weather evidence |
+| `/conversation` | Farmer chat, missing-field progress, and correction boundary |
+| `/recommendations` | Three-crop comparison and local selection preview |
+| `/plans/demo-plan` | Dated season calendar and editable financial inputs |
+| `/traces/demo-run` | Judge-visible safe trace with mock SSE replay |
+| `/system` | Live health/readiness and designed UI states |
+
+`GET /health` and `GET /ready` are the only live requests. All agronomy,
+weather, recommendation, RAG, plan, finance, selection, and trace content is
+isolated in `lib/mock-fixtures.ts` and visibly labeled as fixture data. The
+frontend does not perform authoritative crop scoring, date calculations, or
+financial arithmetic.

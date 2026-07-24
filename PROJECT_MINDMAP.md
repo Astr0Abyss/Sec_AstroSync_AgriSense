@@ -17,9 +17,9 @@ reported as implemented.
 
 ```mermaid
 flowchart LR
-    U["Farmer / judge"] --> WEB["Next.js web foundation<br/>COMPLETE"]
+    U["Farmer / judge"] --> WEB["Next.js Tier 0 shell<br/>COMPLETE / fixture-backed"]
     WEB -->|"GET /health and /ready"| API["FastAPI foundation<br/>COMPLETE"]
-    API -.->|"progress SSE"| SSE["Safe workflow progress<br/>PLANNED"]
+    API -.->|"progress SSE"| SSE["Safe workflow progress<br/>FOUNDATION / mock replay"]
     SSE -.-> WEB
     API --> DB["Async SQLAlchemy + Neon boundary<br/>FOUNDATION"]
     DB --> MIG["Alembic 18-table proposal<br/>COMPLETE / unapplied"]
@@ -51,7 +51,7 @@ weather/location services, bdapps, or production infrastructure.
 | Path | Status | Purpose |
 |---|---|---|
 | `apps/api/` | **COMPLETE** | FastAPI application, settings, middleware, health/readiness routes, async database boundary, models, Alembic, and backend tests. |
-| `apps/web/` | **COMPLETE** | Next.js TypeScript App Router foundation with responsive status and placeholder views. |
+| `apps/web/` | **COMPLETE** | Responsive Next.js App Router Tier 0 experience shell with isolated product fixtures, real health/readiness checks, and mock SSE progress replay. Live workflow APIs remain unconnected. |
 | `packages/shared/` | **COMPLETE** | Small stable TypeScript health, readiness, error, agent-status, and trace-status contracts. |
 | `data/rag/` | **FOUNDATION** | RAG source manifest and ignored raw/curated data boundaries; no ingestion pipeline or corpus is implemented. |
 | `docs/` | **COMPLETE** | Architecture, Tier 0 acceptance, API, RAG, tools, finance, UX, testing, deployment, security, and backlog specifications. |
@@ -66,7 +66,7 @@ weather/location services, bdapps, or production infrastructure.
 | Feature | Status | Current files | Actual current boundary |
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
-| Next.js | **COMPLETE** | `apps/web/app/layout.tsx`, `page.tsx`, `globals.css` | Responsive App Router page with loading, available, unavailable, health, readiness, and placeholder navigation states. |
+| Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/` | Responsive Tier 0 shell for overview, conversational intake, three-crop comparison, dated season plan, editable financial inputs, safe trace replay, health/readiness, and designed loading/empty/error/unavailable states. Domain values are isolated, labeled fixtures; only health/readiness call the API. |
 | Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `alembic/env.py`, `alembic/versions/20260724_0001_initial_foundation.py` | Async runtime connection and reviewed 18-table migration proposal. The Neon development database is still at base; no migration is applied. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Stable Phase 1 health/readiness/error contracts; later application routes remain specifications. |
 | Memory | **FOUNDATION** | `db/models/entities.py`, initial migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `docs/04_DATABASE_RAG_MEMORY.md` | Conversation, summary, profile, and memory-fact tables exist in the proposal. Repositories and LangGraph checkpointing are not implemented. |
@@ -75,11 +75,11 @@ weather/location services, bdapps, or production infrastructure.
 | Crop ranking | **FOUNDATION** | `crop_recommendations` model/migration, `docs/07_TOOL_SPECIFICATIONS.md` | Output persistence exists in the proposed schema; the deterministic scorer and source-backed crop profiles are planned. |
 | Finance | **FOUNDATION** | `financial_projections` model/migration, `docs/08_FINANCIAL_ENGINE_SPEC.md` | Projection persistence and formula specification exist; deterministic Decimal calculations are planned. |
 | Season planning | **FOUNDATION** | `season_plans` and `season_activities` models/migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Plan/activity persistence exists; the deterministic date engine and sourced activity templates are planned. |
-| SSE progress stream | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/09_API_CONTRACT.md`, `TASKS.md` | FastAPI-to-Next.js progress for intake, weather, RAG, ranking, finance, season plan, completion, and failure; no WebSocket transport is planned. |
+| SSE progress stream | **FOUNDATION** | `apps/web/lib/use-sse-progress.ts`, `apps/web/lib/mock-fixtures.ts`, `components/trace/agent-trace.tsx`, `docs/09_API_CONTRACT.md` | Reusable frontend progress state and contract-shaped local event replay are implemented. The FastAPI SSE endpoint, live EventSource adapter, ordering/error integration, and persistence remain planned; no WebSocket transport is planned. |
 | Intent router | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Lightweight routing for intake, recommendations, crop selection, season plan, and follow-up. Deterministic state/action rules run first; an LLM is used only when intent remains unclear. |
 | Internal Python tool registry | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/07_TOOL_SPECIFICATIONS.md` | Typed registry for geocode, weather, RAG, crop ranking, finance, and calendar tools. Internal MCP is deferred. |
 | LangGraph | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `TASKS.md` | One controlled `StateGraph` with specialized nodes, typed state, interrupts, retries, limits, and persistence; no autonomous agent swarm. |
-| Agent trace | **FOUNDATION** | `agent_runs` and `agent_steps` models/migration, shared trace statuses, `docs/10_FRONTEND_UX_TRACE.md` | Trace storage/status contracts exist; graph/tool event capture, APIs, sanitization integration, and UI panel are planned. |
+| Agent trace | **FOUNDATION** | `agent_runs` and `agent_steps` models/migration, shared trace statuses, `apps/web/components/trace/agent-trace.tsx`, `docs/10_FRONTEND_UX_TRACE.md` | Judge-visible UI panel and safe contract-shaped fixture replay exist. Graph/tool event capture, trace APIs, live sanitization integration, and end-to-end verification remain planned. |
 | LangSmith | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md` | Optional developer debugging only. It does not replace the application-owned judge trace and must not receive secrets or unnecessary farmer data. |
 | bdapps | **DEFERRED** | `pending_confirmations` and `payment_transactions` models/migration, `docs/09_API_CONTRACT.md` | Persistence is only a safe future boundary. No quote, confirmation, debit, provider call, or payment endpoint exists. |
 | Disease detection | **DEFERRED** | `docs/17_TIER1_TIER2_BACKLOG.md` | Pest/disease risk is Tier 1; image disease detection is Tier 2. No model, upload route, image store, or UI exists. |
@@ -137,7 +137,7 @@ contains no HNSW index, and has explicit table downgrades.
 | Postgres-backed LangGraph checkpoints and memory | Relational memory schema **FOUNDATION**; checkpointer **PLANNED** |
 | Deterministic weather, crop ranking, finance, and calendar tools | Tool contracts/schema boundaries **FOUNDATION**; implementations **PLANNED** |
 | Controlled LangGraph workflow | **PLANNED**; autonomous multi-agent swarm **DEFERRED** |
-| Judge-visible trace through DB, API, and UI | DB schema **FOUNDATION**; trace capture/API/UI **PLANNED** |
+| Judge-visible trace through DB, API, and UI | DB schema and fixture-backed UI **FOUNDATION**; live trace capture/API integration **PLANNED** |
 
 ### Deferred architecture
 
