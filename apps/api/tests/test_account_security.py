@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from agrisense_api.agent.workflow import _merge_constrained_reply
+from agrisense_api.agent.workflow import _merge_constrained_reply, _merge_explicit_season
 from agrisense_api.auth.security import (
     hash_password,
     hash_session_token,
@@ -85,3 +85,21 @@ def test_invalid_categorical_reply_remains_missing_for_follow_up_loop() -> None:
     assert accepted.target_season is not None
     assert accepted.target_season.value == "Rabi"
     assert warning is None
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("I want a winter crop.", "Rabi"),
+        ("Planning Aus cultivation.", "Kharif 1"),
+        ("My Aman crop should suit the monsoon.", "Kharif 2"),
+    ],
+)
+def test_explicit_farmer_season_aliases_are_preserved(
+    message: str,
+    expected: str,
+) -> None:
+    intake = _merge_explicit_season(FarmerIntake(), message)
+
+    assert intake.target_season is not None
+    assert intake.target_season.value == expected

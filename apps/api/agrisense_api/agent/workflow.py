@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, date, datetime
 from time import monotonic
@@ -322,6 +323,7 @@ class Tier0Workflow:
 
         async def operation() -> NodeResult:
             current = FarmerIntake.model_validate(state.get("intake", {}))
+            current = _merge_explicit_season(current, state.get("message", ""))
             missing_before = detect_missing_fields(current)
             reply_to_field = _reply_to_field(state.get("reply_to_field"))
             if not missing_before or (
@@ -1354,6 +1356,24 @@ def _merge_extracted_intake(
         if values[key] is None and extracted[key] is not None:
             values[key] = extracted[key]
     return FarmerIntake.model_validate(values)
+
+
+def _merge_explicit_season(current: FarmerIntake, message: str) -> FarmerIntake:
+    """Preserve explicit Bangladesh season aliases before model extraction."""
+    if current.target_season is not None:
+        return current
+    normalized = re.sub(r"[^a-z0-9]+", " ", message.casefold()).strip()
+    patterns = (
+        (r"\b(kharif 2|kharif ii|aman|monsoon|rainy season)\b", "Kharif 2"),
+        (r"\b(kharif 1|kharif i|aus|pre monsoon)\b", "Kharif 1"),
+        (r"\b(rabi|winter|dry season|boro)\b", "Rabi"),
+    )
+    for pattern, season in patterns:
+        if re.search(pattern, normalized):
+            values = current.model_dump()
+            values["target_season"] = normalize_target_season(season)
+            return FarmerIntake.model_validate(values)
+    return current
 
 
 def _reply_to_field(value: object) -> RequiredIntakeField | None:
