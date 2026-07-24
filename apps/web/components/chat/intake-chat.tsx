@@ -2,6 +2,11 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  SEASON_OPTIONS,
+  SOIL_TYPES,
+  WATER_OPTIONS,
+} from "@/lib/account-api";
 
 import {
   type AgentRun,
@@ -93,6 +98,12 @@ const terminalProgressEvents = new Set<ProgressEventType>([
   "run.completed",
   "run.failed",
 ]);
+
+const categoricalOptions: Partial<Record<IntakeField, readonly string[]>> = {
+  soil_type: SOIL_TYPES,
+  water_availability: WATER_OPTIONS,
+  target_season: SEASON_OPTIONS,
+};
 
 type StreamState =
   | "idle"
@@ -298,6 +309,9 @@ export function IntakeChat() {
   const evidenceOutput = completedOutput || cropSelectionOutput;
   const rankedCrops =
     completedOutput?.crop_ranking.ranked_crops || cropSelectionOutput?.crops || [];
+  const dataOrigins =
+    output && "data_origins" in output ? output.data_origins || {} : {};
+  const hasLiveProviderResult = Object.values(dataOrigins).includes("live");
   const confirmedFields = Object.values(intake).filter(
     (value) => value !== undefined && value !== null && value !== "",
   ).length;
@@ -732,7 +746,11 @@ export function IntakeChat() {
             <div>
               <span className="live-indicator">
                 <span aria-hidden="true" />
-                {busy ? "Agent working" : "Real API connected"}
+                {busy
+                  ? "Agent working"
+                  : hasLiveProviderResult
+                    ? "Live provider result"
+                    : "Waiting for verified data"}
               </span>
               <h2 id="conversation-heading">Tell me about your farm</h2>
             </div>
@@ -887,14 +905,28 @@ export function IntakeChat() {
                 {fieldLabels[requestedField] || "Your reply"}
               </label>
               <div>
-                <textarea
-                  autoFocus
-                  id="farmer-reply"
-                  onChange={(event) => setDraft(event.target.value)}
-                  placeholder={fieldPlaceholders[requestedField]}
-                  rows={2}
-                  value={draft}
-                />
+                {categoricalOptions[requestedField] ? (
+                  <select
+                    autoFocus
+                    id="farmer-reply"
+                    onChange={(event) => setDraft(event.target.value)}
+                    value={draft}
+                  >
+                    <option value="">Choose one available value</option>
+                    {categoricalOptions[requestedField]?.map((value) => (
+                      <option key={value} value={value}>{value}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <textarea
+                    autoFocus
+                    id="farmer-reply"
+                    onChange={(event) => setDraft(event.target.value)}
+                    placeholder={fieldPlaceholders[requestedField]}
+                    rows={2}
+                    value={draft}
+                  />
+                )}
                 <button className="primary-button" disabled={busy} type="submit">
                   Send
                 </button>
@@ -1102,11 +1134,11 @@ export function CropChoices({
       <div className="section-card__heading">
         <div>
           <p className="eyebrow">Deterministic crop ranking</p>
-          <h2 id="crops-heading">Choose from the top three crops</h2>
+          <h2 id="crops-heading">Review the complete ranked crop list</h2>
         </div>
         {weather ? (
           <span className="calculation-pill">
-            {formatNumber(weather.temperature_c)} °C · {formatNumber(weather.forecast_precipitation_mm)} mm rain
+            {weather.data_origin} · {formatNumber(weather.temperature_c)} °C · {formatNumber(weather.forecast_precipitation_mm)} mm rain
           </span>
         ) : null}
       </div>
@@ -1115,7 +1147,7 @@ export function CropChoices({
           <article className={`crop-card${crop.rank === 1 ? " crop-card--best" : ""}`} key={crop.crop_id}>
             <div className="crop-card__topline">
               <span className="rank">#{crop.rank}</span>
-              <span className="recommended-pill">{crop.risk_level || "Ranked"}</span>
+              <span className="recommended-pill">{crop.budget_status}</span>
             </div>
             <div className="crop-card__identity">
               <h2>{crop.crop}</h2>
@@ -1129,6 +1161,11 @@ export function CropChoices({
               <div><span>Estimated cost</span><strong>{formatBdt(crop.estimated_cost_bdt)}</strong></div>
               <div><span>Estimated profit</span><strong>{formatBdt(crop.estimated_profit_bdt)}</strong></div>
               <div><span>Expected yield</span><strong>{formatNumber(crop.expected_yield_kg)} kg</strong></div>
+              <div><span>Cost per acre</span><strong>{formatBdt(crop.cost_per_acre_bdt)}</strong></div>
+              <div><span>Affordable area</span><strong>{formatNumber(crop.affordable_area_acres)} acres</strong></div>
+              {crop.budget_status === "OVER_BUDGET" ? (
+                <div><span>Budget gap</span><strong>{formatBdt(crop.budget_gap_bdt)}</strong></div>
+              ) : null}
             </div>
             <details className="explanation">
               <summary>Inspect score breakdown</summary>
@@ -1146,14 +1183,22 @@ export function CropChoices({
                 ))}
               </ul>
             </details>
-            <p className="source-line">{crop.source_ids.length} structured source IDs</p>
+            <p className="source-line">{crop.data_origin} · {crop.source_ids.length} structured source IDs</p>
             <button
               className="primary-button"
-              disabled={disabled || selectedCropId === crop.crop_id}
+              disabled={
+                disabled ||
+                selectedCropId === crop.crop_id ||
+                crop.budget_status === "OVER_BUDGET"
+              }
               onClick={() => onChoose(crop)}
               type="button"
             >
-              {selectedCropId === crop.crop_id ? "Selected" : `Choose ${crop.crop}`}
+              {selectedCropId === crop.crop_id
+                ? "Selected"
+                : crop.budget_status === "OVER_BUDGET"
+                  ? "Over budget"
+                  : `Choose ${crop.crop}`}
             </button>
           </article>
         ))}
@@ -1182,7 +1227,7 @@ export function EvidencePanel({
         {citations.map((citation) => (
           <article key={`${citation.chunk_id}:${citation.source_title}`}>
             <strong>{citation.source_title}</strong>
-            <span>{citation.organization} · similarity {citation.similarity_score.toFixed(3)}</span>
+            <span>{citation.data_origin} · {citation.organization} · similarity {citation.similarity_score.toFixed(3)}</span>
             <p>{citation.source_ids.join(", ")}</p>
             {citation.source_url ? (
               <a href={citation.source_url} rel="noreferrer" target="_blank">Open source</a>
@@ -1199,19 +1244,31 @@ export function SeasonPanel({ plan }: { plan: SeasonPlan }) {
     <section className="section-card" aria-labelledby="season-heading">
       <div className="section-card__heading">
         <div>
-          <p className="eyebrow">Dated season calendar</p>
+          <p className="eyebrow">
+            {plan.planning_basis === "confirmed_planting_date"
+              ? "Dated season calendar"
+              : "Structured planting window"}
+          </p>
           <h2 id="season-heading">{plan.crop}: planting through harvest</h2>
         </div>
-        <span className="calculation-pill">{plan.planting_date} → {plan.harvest_date}</span>
+        <span className="calculation-pill">
+          {plan.planting_date && plan.harvest_date
+            ? `${plan.planting_date} → ${plan.harvest_date}`
+            : `${plan.planting_window_start} → ${plan.planting_window_end}`}
+        </span>
       </div>
       <ol className="timeline">
         {plan.activities.map((activity) => (
           <li key={`${activity.sequence}:${activity.title}`}>
-            <div className="timeline__date"><span>{String(activity.sequence).padStart(2, "0")}</span><time>{activity.scheduled_date}</time></div>
+            <div className="timeline__date">
+              <span>{String(activity.sequence).padStart(2, "0")}</span>
+              <time>{activity.scheduled_date || activity.timing_window}</time>
+            </div>
             <div className="timeline__marker" aria-hidden="true"><span /></div>
             <article className="timeline__content">
               <div className="timeline__topline"><span className="activity-tag">{activity.activity_type}</span></div>
               <h3>{activity.title}</h3>
+              <p>{activity.timing_window}</p>
               <p>{activity.quantity === null ? "No quantity required" : `${formatNumber(activity.quantity)} ${activity.unit || ""}`}</p>
               {activity.weather_affected ? <p className="weather-note">Weather affected: {activity.weather_risk_codes.join(", ")}</p> : null}
               <p className="source-line">Sources: {activity.source_ids.join(", ")}</p>
@@ -1219,6 +1276,7 @@ export function SeasonPanel({ plan }: { plan: SeasonPlan }) {
           </li>
         ))}
       </ol>
+      <p className="source-line">{plan.data_origin} · exact dates require a farmer-confirmed planting date.</p>
     </section>
   );
 }
@@ -1257,6 +1315,15 @@ export function FinancePanel({ finance }: { finance: FinanceProjection }) {
             <div className="projection-summary__primary"><dt>Net profit</dt><dd>{formatBdt(finance.net_profit_bdt)}</dd></div>
             <div><dt>ROI</dt><dd>{formatNumber(finance.roi_percent)}%</dd></div>
             <div><dt>Break-even price</dt><dd>{formatBdt(finance.break_even_price_bdt_per_kg)}/kg</dd></div>
+            {finance.budget_status ? (
+              <div><dt>Budget status</dt><dd>{finance.budget_status}</dd></div>
+            ) : null}
+            {finance.budget_gap_bdt !== null ? (
+              <div><dt>Budget gap</dt><dd>{formatBdt(finance.budget_gap_bdt)}</dd></div>
+            ) : null}
+            {finance.affordable_area_acres !== null ? (
+              <div><dt>Affordable area</dt><dd>{formatNumber(finance.affordable_area_acres)} acres</dd></div>
+            ) : null}
           </dl>
         </aside>
       </div>
@@ -1268,6 +1335,7 @@ export function FinancePanel({ finance }: { finance: FinanceProjection }) {
           ))}
         </ul>
       </div>
+      <p className="source-line">{finance.data_origin} · values use confirmed farm size and structured records.</p>
     </section>
   );
 }

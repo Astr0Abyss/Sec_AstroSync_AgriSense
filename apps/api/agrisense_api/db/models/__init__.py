@@ -36,6 +36,7 @@ from agrisense_api.db.models.entities import (
     SeasonActivity,
     SeasonPlan,
     User,
+    UserSession,
     WeatherSnapshot,
 )
 
@@ -68,5 +69,6 @@ __all__ = [
     "SeasonActivity",
     "SeasonPlan",
     "User",
+    "UserSession",
     "WeatherSnapshot",
 ]

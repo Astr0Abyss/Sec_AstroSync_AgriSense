@@ -38,6 +38,7 @@ through `.gitignore`.
 - `apps/api/agrisense_api/api/router.py`
 - `apps/api/agrisense_api/api/routes/__init__.py`
 - `apps/api/agrisense_api/api/routes/agent.py`
+- `apps/api/agrisense_api/api/routes/auth.py`
 - `apps/api/agrisense_api/api/routes/conversations.py`
 - `apps/api/agrisense_api/api/routes/health.py`
 - `apps/api/agrisense_api/api/routes/location.py`
@@ -51,6 +52,9 @@ through `.gitignore`.
 - `apps/api/agrisense_api/agent/services.py`
 - `apps/api/agrisense_api/agent/state.py`
 - `apps/api/agrisense_api/agent/workflow.py`
+- `apps/api/agrisense_api/auth/__init__.py`
+- `apps/api/agrisense_api/auth/dependencies.py`
+- `apps/api/agrisense_api/auth/security.py`
 - `apps/api/agrisense_api/core/__init__.py`
 - `apps/api/agrisense_api/core/config.py`
 - `apps/api/agrisense_api/core/errors.py`
@@ -87,6 +91,7 @@ through `.gitignore`.
 - `apps/api/agrisense_api/rag/schemas.py`
 - `apps/api/agrisense_api/schemas/__init__.py`
 - `apps/api/agrisense_api/schemas/agent.py`
+- `apps/api/agrisense_api/schemas/account.py`
 - `apps/api/agrisense_api/schemas/common.py`
 - `apps/api/agrisense_api/schemas/conversation.py`
 - `apps/api/agrisense_api/schemas/intake.py`
@@ -108,6 +113,7 @@ through `.gitignore`.
 - `apps/api/alembic/script.py.mako`
 - `apps/api/alembic/versions/20260724_0001_initial_foundation.py`
 - `apps/api/alembic/versions/20260724_0002_phase3_rag_crop_memory.py`
+- `apps/api/alembic/versions/20260725_0003_user_accounts.py`
 
 ## Backend tests
 
@@ -120,6 +126,7 @@ through `.gitignore`.
 - `apps/api/tests/support/tier0.py`
 - `apps/api/tests/fixtures/rag_evaluation_cases.json`
 - `apps/api/tests/test_agent_workflow.py`
+- `apps/api/tests/test_account_security.py`
 - `apps/api/tests/test_frontend_api_contract.py`
 - `apps/api/tests/test_config.py`
 - `apps/api/tests/test_conversations.py`
@@ -139,6 +146,7 @@ through `.gitignore`.
 - `apps/api/tests/test_model_routing.py`
 - `apps/api/tests/test_calendar_engine.py`
 - `apps/api/tests/test_phase3_handoff.py`
+- `apps/api/tests/test_rag_ingestion.py`
 - `apps/api/tests/test_rag_retrieval.py`
 - `apps/api/tests/test_real_database_readiness.py`
 - `apps/api/tests/test_real_deterministic_engines.py`
@@ -151,6 +159,12 @@ through `.gitignore`.
 
 ## Next.js application
 
+- `apps/web/app/signin/page.tsx`
+- `apps/web/app/signup/page.tsx`
+- `apps/web/app/profile/page.tsx`
+- `apps/web/components/account/profile-fields.tsx`
+- `apps/web/lib/account-api.ts`
+- `apps/web/lib/auth-session.ts`
 - `apps/web/README.md`
 - `apps/web/package.json`
 - `apps/web/tsconfig.json`
@@ -178,6 +192,7 @@ through `.gitignore`.
 - `apps/web/vitest.config.ts`
 - `apps/web/tests/setup.ts`
 - `apps/web/tests/agent-api.test.ts`
+- `apps/web/tests/account-api.test.ts`
 - `apps/web/tests/stream-resume.test.tsx`
 - `apps/web/tests/tier0-results.test.tsx`
 - `apps/web/tests/fixtures/tier0-results.ts`
@@ -193,6 +208,8 @@ through `.gitignore`.
 - `data/rag/README.md`
 - `data/rag/curated/.gitkeep`
 - `data/rag/raw/.gitkeep`
+- `data/rag/soil-evidence-supported-crops.jsonl`
+- `data/rag/soil-evidence-source-manifest.csv`
 - `data/rag/source-manifest.example.json`
 - `data/phase2_crop_handoff/README.md`
 - `data/phase2_crop_handoff/PHASE3_RAG_NEON_IMPLEMENTATION_HANDOFF.md`
@@ -223,6 +240,7 @@ through `.gitignore`.
 - `deployment/systemd/README.md`
 - `deployment/systemd/iut-agent-api.service`
 - `scripts/README.md`
+- `scripts/run_local_api.py`
 - `scripts/verify.ps1`
 - `tests/README.md`
 

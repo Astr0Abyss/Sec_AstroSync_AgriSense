@@ -4,7 +4,8 @@ import type { ReactNode } from "react";
 const navigation = [
   { href: "/", label: "Overview", index: "01" },
   { href: "/conversation", label: "Farmer intake", index: "02" },
-  { href: "/system", label: "System status", index: "03" },
+  { href: "/profile", label: "Farmer profile", index: "03" },
+  { href: "/system", label: "System status", index: "04" },
 ] as const;
 
 export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
@@ -29,6 +30,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
             Judge trace
             <span aria-hidden="true">↗</span>
           </Link>
+          <Link className="judge-link" href="/signin">Sign in</Link>
         </div>
       </header>
 

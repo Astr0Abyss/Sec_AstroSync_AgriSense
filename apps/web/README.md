@@ -87,4 +87,7 @@ A same-tab page refresh restores that bounded state and reconnects to the
 existing run. Raw request text, API keys, database settings, credentials,
 trace payloads, and server secrets are not stored in the browser session.
 This same-tab recovery is active-conversation state, not reusable farmer
-memory. Cross-session memory requires a future signed-in account.
+memory. Robi/Airtel signup, sign-in, and profile pages now send the six
+required farm facts to the FastAPI account API. Authenticated conversation
+creation reuses that saved profile; the account migration must be reviewed and
+applied to the intended Neon database before this path is enabled there.

@@ -4,6 +4,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from agrisense_api.schemas.common import DataOrigin
+
 
 class RagChunkInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -58,6 +60,7 @@ class RagRetrievalResult(BaseModel):
     validation_status: str
     calculator_source: bool
     metadata: dict[str, Any]
+    data_origin: DataOrigin = DataOrigin.CACHED
 
 
 class TableIngestionStats(BaseModel):

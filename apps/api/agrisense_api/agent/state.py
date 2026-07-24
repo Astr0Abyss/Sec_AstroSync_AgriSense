@@ -33,6 +33,7 @@ class AgriSenseState(TypedDict, total=False):
     calendar_result: dict[str, Any]
     finance_result: dict[str, Any]
     model_calls: list[dict[str, Any]]
+    data_origins: dict[str, str]
     pending_input: dict[str, Any] | None
     current_stage: str
     final_response: dict[str, Any]

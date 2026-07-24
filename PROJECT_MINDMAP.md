@@ -32,13 +32,13 @@ flowchart LR
     API -->|"progress SSE"| SSE["Safe workflow progress<br/>COMPLETE backend"]
     SSE -.-> WEB
     API --> DB["Async SQLAlchemy + authorized Neon<br/>COMPLETE"]
-    DB --> MIG["Alembic revisions 0001 + 0002<br/>COMPLETE / applied"]
+    DB --> MIG["Alembic 0001 + 0002 + 0003<br/>applied to development"]
 
     API --> GRAPH["Controlled LangGraph Tier 0 workflow<br/>COMPLETE backend"]
     GRAPH --> NODES["Intake, location, evidence, planning nodes<br/>COMPLETE"]
     NODES --> REGISTRY["Typed real service adapters<br/>COMPLETE"]
     GRAPH --> MEMORY["Postgres checkpoints + active thread<br/>COMPLETE"]
-    GRAPH --> ACCOUNT["Signed-in account memory<br/>FOUNDATION"]
+    GRAPH --> ACCOUNT["Robi/Airtel account + saved profile<br/>FOUNDATION (local UI verification pending)"]
     REGISTRY --> RAG["Seven-crop pgvector RAG<br/>COMPLETE"]
     API --> GEO["Nominatim location API<br/>COMPLETE"]
     API --> WEATHER["Open-Meteo weather API<br/>COMPLETE"]
@@ -67,7 +67,7 @@ verified; bdapps remains untouched.
 | `apps/api/` | **COMPLETE** | FastAPI application, settings, middleware, health/readiness, location/weather routes, async database boundary, models, Alembic, and backend tests. |
 | `apps/web/` | **COMPLETE** | Responsive Next.js App Router Tier 0 workflow with real conversation/run/SSE/interrupt/result/trace APIs. Contract-shaped mocks exist only under frontend tests. |
 | `packages/shared/` | **COMPLETE** | Small stable TypeScript health, readiness, error, agent-status, and trace-status contracts. |
-| `data/rag/` | **FOUNDATION** | Ignored raw/curated source boundary; the verified runtime corpus is loaded from the approved Phase 2 handoff. |
+| `data/rag/` | **COMPLETE** | Ignored raw/curated source boundary plus the seven-crop soil-evidence vector delta ingested into Neon development with real 1536-dimensional embeddings and duplicate-safe re-ingestion. |
 | `data/phase2_crop_handoff/` | **COMPLETE** | Approved seven-crop relational tables, 42 citation-ready RAG chunks, validation artifacts, and redistribution-safe metadata. Restricted source originals are not committed. |
 | `docs/` | **COMPLETE** | Architecture, Tier 0 acceptance, API, RAG, tools, finance, UX, testing, deployment, security, and backlog specifications. |
 | `.github/workflows/` | **COMPLETE** | Phase 1 backend and frontend CI checks. |
@@ -82,11 +82,12 @@ verified; bdapps remains untouched.
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
 | Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts`, `apps/web/lib/conversation-session.ts`, `apps/web/tests/` | The live conversation route creates a thread, accepts plain-language starts and replies, never guesses a missing farm-size unit, normalizes the backend's authoritative collected-intake snapshot, uses abortable mutations and SSE, polls/replays after disconnect, deduplicates canonical milestones, restores same-tab IDs and intake from versioned `sessionStorage`, and offers a clean start-over after terminal failure. It handles location/crop interrupts and renders weather, three crops, score/finance assumptions, RAG citations, calendar, and trace ID. Trace loading is outside the farmer-visible result path. |
-| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` | Async runtime connection plus reviewed Phase 1 and Phase 3 revisions. The authorized production target is at `20260724_0002`; no HNSW index exists. |
+| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` / `20260725_0003` | All three reviewed revisions are applied to the approved Neon development database. Production was not modified. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `schemas/agent.py`, `apps/web/lib/agent-api.ts`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Health/readiness/error contracts and all Tier 0 agent safe-output variants are typed in Pydantic/OpenAPI and mirrored by strict frontend types. Unimplemented standalone plan/recommendation routes remain explicitly planned. |
 | Active conversation memory | **COMPLETE** | `agent/checkpoint.py`, `agent/context.py`, `api/routes/conversations.py`, integration tests | `conversation_id` is the LangGraph `thread_id`; anonymous conversation/profile/message state, checkpoints, and final results support same-thread turns and same-tab restoration. |
-| Cross-session farmer memory | **FOUNDATION** | `agent/context.py`, `memory/repository.py`, account-gate tests | Relational repositories exist, but reusable `memory_facts` and summaries are written only for authenticated non-anonymous subjects. Sign-up/authentication remains deferred, so anonymous users receive no reusable cross-session memory. |
-| RAG | **COMPLETE** | `rag/`, `agent/services.py`, `db/models/crop_data.py`, Phase 3 and Tier 0 tests | Idempotent ingestion, real 1536-dimensional embeddings, typed retrieval, graph integration, citations, safe empty/low-confidence handling, and a 20-query real Neon semantic evaluation are complete. RAG remains explanation/citation-only and cannot feed finance calculations. |
+| Cross-session farmer memory | **FOUNDATION** | `auth/`, `api/routes/auth.py`, `agent/context.py`, `memory/repository.py`, `apps/web/app/signup/`, `signin/`, `profile/` | Robi/Airtel signup, sign-in, profile editing, hashed/revocable sessions, and authenticated conversation hydration are implemented, and revision `0003` is applied to Neon development. A farmer-driven local UI journey remains the final acceptance check. |
+| Constrained farmer inputs | **COMPLETE** | `schemas/intake.py`, `schemas/account.py`, `agent/workflow.py`, `apps/web/components/account/`, `apps/web/components/chat/intake-chat.tsx` | Season, soil, water, and farm-size units use published choices. Close spelling mistakes are canonicalized deterministically; invalid categorical replies repeat the same targeted question with the available choices and are never guessed. |
+| RAG | **COMPLETE** | `rag/`, `agent/services.py`, `db/models/crop_data.py`, Phase 3 and Tier 0 tests | Neon development now contains the original 42 chunks plus seven source-backed soil-evidence chunks. The second vector-only ingestion created zero duplicates, and a filtered Aman-rice soil query returned the intended chunk at 0.834 similarity with resolved citations. RAG remains explanation/citation-only and cannot feed finance calculations. |
 | Weather / location APIs | **COMPLETE** | standalone routes plus `agent/services.py`, `agent/workflow.py` | Standalone APIs and graph adapters use Nominatim and Open-Meteo. Ambiguous locations interrupt for confirmation; a zero-result geocode clears only the unmatched location and asks for an upazila/district correction without discarding the other intake facts. Live typed values feed deterministic weather risk and are persisted as weather snapshots. |
 | Crop ranking | **COMPLETE** | `engines/ranking.py`, `agent/workflow.py`, persistence and tests | Season-incompatible records are blocked before selection. Eligible structured crops are deterministically evaluated; top-three results, breakdowns, assumptions, source IDs, and persisted recommendations are wired into the graph. Current validated coverage provides three or more compatible crops for Rabi only; Kharif shortages produce an actionable season correction instead of a broken calendar. Crop-specific soil mappings remain a data gap. |
 | Finance | **COMPLETE** | `engines/finance.py`, `agent/workflow.py`, `agent/context.py`, Next.js workflow, tests | Decimal-only structured calculations are graph-wired, persisted, and rendered. Missing or incompatible values block calculation; the LLM and browser cannot calculate or modify outputs. |
@@ -97,7 +98,7 @@ verified; bdapps remains untouched.
 | Internal Python tool registry | **COMPLETE** | `agent/services.py`, `engines/interfaces.py` | Typed in-process adapters connect the graph to real location, weather, RAG, crop, finance, and calendar services. Legacy mocks remain only for older isolated boundaries and are not used by the Tier 0 graph. |
 | LangGraph | **COMPLETE** | `agent/state.py`, `workflow.py`, `checkpoint.py`, `context.py`, `model_routing.py` | One controlled `StateGraph` implements context, deterministic-first structured intake, missing fields, location confirmation, weather, RAG, season-safe ranking, crop interrupt/resume, calendar, finance, explanation, and persistence using PostgreSQL checkpoints. Valid structured replies skip model work; OpenAI intake/final outages use safe deterministic responses. |
 | Language model | **COMPLETE** | `agent/model_routing.py`, `core/config.py`, `main.py`, routing tests | The active runtime uses only OpenAI Responses API `gpt-5.6-sol`, low reasoning, 1,200 output tokens, `store=false`, one 15-second attempt, and a lifespan-managed reusable HTTP client. Automated tests use fake responses. |
-| Agent trace | **COMPLETE** | `tracing/repository.py`, agent routes/workflow, `apps/web/components/chat/intake-chat.tsx`, integration tests | PostgreSQL `agent_runs`/`agent_steps` capture safe inputs/outputs, source metadata, timings, failures, provider/model/fallback metadata, and calculations; the live UI renders the sanitized persisted steps. |
+| Agent trace | **COMPLETE** | `tracing/repository.py`, agent routes/workflow, `apps/web/components/chat/intake-chat.tsx`, integration tests | PostgreSQL `agent_runs`/`agent_steps` capture safe inputs/outputs, source metadata, timings, failures, provider/model/fallback metadata, and calculations; the live UI renders the sanitized persisted steps. Started states stream immediately over SSE, while settled steps are committed together at the graph boundary to avoid duplicate cross-region transactions. |
 | LangSmith | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md` | Optional developer debugging only. It does not replace the application-owned judge trace and must not receive secrets or unnecessary farmer data. |
 | bdapps | **DEFERRED** | `pending_confirmations` and `payment_transactions` models/migration, `docs/09_API_CONTRACT.md` | Persistence is only a safe future boundary. No quote, confirmation, debit, provider call, or payment endpoint exists. |
 | Disease detection | **DEFERRED** | `docs/17_TIER1_TIER2_BACKLOG.md` | Pest/disease risk is Tier 1; image disease detection is Tier 2. No model, upload route, image store, or UI exists. |
@@ -113,7 +114,7 @@ development has both `20260724_0001` and `20260724_0002` applied.
 
 | Responsibility | Tables | Status |
 |---|---|---|
-| Identity and farm | `users`, `farms`, `farm_profiles` | **COMPLETE** for Tier 0 shell creation and profile persistence |
+| Identity and farm | `users`, `user_sessions`, `farms`, `farm_profiles` | **FOUNDATION** for Robi/Airtel accounts and saved profiles; revision `0003` is applied to Neon development |
 | Active conversation | `conversations`, `messages`, farm profile records, LangGraph-managed checkpoint tables | **COMPLETE** for anonymous Tier 0 turns |
 | Account memory | `conversation_summaries`, `memory_facts` | **FOUNDATION**; writes require an authenticated non-anonymous subject |
 | RAG | `rag_documents`, `rag_chunks` with `vector(1536)` | **COMPLETE** in Neon development |
@@ -138,7 +139,9 @@ explicit downgrades.
 |---|---|---|
 | `GET /health` | **COMPLETE** | Process liveness only. |
 | `GET /ready` | **COMPLETE** | Bounded database/extension readiness plus safe OpenAI configuration presence; no secret value is exposed. |
-| `/api/v1` router boundary | **COMPLETE** | Conversation, agent, location, and weather routes are registered in `api/router.py`. |
+| `/api/v1` router boundary | **COMPLETE** | Authentication/profile, conversation, agent, location, and weather routes are registered in `api/router.py`. |
+| `POST /api/v1/auth/signup`, `POST /api/v1/auth/signin`, `POST /api/v1/auth/signout` | **FOUNDATION** | Robi/Airtel-only accounts use scrypt password hashes and opaque revocable bearer sessions; live Neon verification is pending. |
+| `GET/PUT /api/v1/profile` | **FOUNDATION** | Authenticated owners can read/update the six required farm facts; new authenticated conversations hydrate those values before intake. |
 | `GET /api/v1/location/search` | **COMPLETE** | Separate validated `district` and `upazila` inputs, exact Bangladesh query construction, typed confirmation candidates, cache/rate limit, attribution, and sanitized provider failures. |
 | `GET /api/v1/weather` | **COMPLETE** | Validated coordinates and 1–16 day range; Asia/Dhaka current/hourly/daily Open-Meteo data, raw units, staleness, attribution/provider metadata, and deterministic daily rain advice. |
 | `POST /api/v1/conversations` | **COMPLETE** | Creates an anonymous user, farm, blank profile, and active conversation with `thread_id = conversation_id`. |

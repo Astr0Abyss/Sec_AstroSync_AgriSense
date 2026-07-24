@@ -54,8 +54,8 @@ class IntakeExtraction(BaseModel):
 class FinalExplanation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    message: str = Field(min_length=1, max_length=5000)
-    highlights: list[str] = Field(default_factory=list, max_length=8)
+    message: str = Field(min_length=1, max_length=1200)
+    highlights: list[str] = Field(default_factory=list, max_length=4)
     citation_ids: list[str] = Field(default_factory=list, max_length=30)
     evidence_warning: str | None = Field(default=None, max_length=1000)
 
@@ -112,12 +112,20 @@ class HttpStructuredModelProvider:
         api_key: SecretStr,
         base_url: str,
         timeout_seconds: float,
+        reasoning_effort: str = "low",
+        verbosity: str = "medium",
+        stream: bool = False,
+        max_output_tokens: int = 1200,
     ) -> None:
         self.name = name
         self.model = model
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
+        self._reasoning_effort = reasoning_effort
+        self._verbosity = verbosity
+        self._stream = stream
+        self._max_output_tokens = max_output_tokens
         self._client: httpx.AsyncClient | None = None
 
     async def generate_json(
@@ -147,26 +155,26 @@ class HttpStructuredModelProvider:
                 retryable=True,
             ) from None
 
-        if response.status_code == 429:
-            raise ModelProviderError(
-                ModelFailureCode.RATE_LIMIT,
-                "The model provider is rate limited.",
-                retryable=True,
-            )
-        if response.status_code >= 500:
-            raise ModelProviderError(
-                ModelFailureCode.UNAVAILABLE,
-                "The model provider is unavailable.",
-                retryable=True,
-            )
-        if response.status_code >= 400:
-            raise ModelProviderError(
-                ModelFailureCode.UNAVAILABLE,
-                "The model provider rejected the request.",
-                retryable=False,
-            )
         try:
-            body = response.json()
+            if response.status_code == 429:
+                raise ModelProviderError(
+                    ModelFailureCode.RATE_LIMIT,
+                    "The model provider is rate limited.",
+                    retryable=True,
+                )
+            if response.status_code >= 500:
+                raise ModelProviderError(
+                    ModelFailureCode.UNAVAILABLE,
+                    "The model provider is unavailable.",
+                    retryable=True,
+                )
+            if response.status_code >= 400:
+                raise ModelProviderError(
+                    ModelFailureCode.UNAVAILABLE,
+                    "The model provider rejected the request.",
+                    retryable=False,
+                )
+            body = await self._streamed_response_body(response) if self._stream else response.json()
             content = self._response_content(body)
             decoded = json.loads(content) if isinstance(content, str) else content
             if not isinstance(decoded, dict):
@@ -175,12 +183,27 @@ class HttpStructuredModelProvider:
             input_tokens = _usage_value(usage, "input_tokens", "prompt_tokens")
             output_tokens = _usage_value(usage, "output_tokens", "completion_tokens")
             return decoded, input_tokens, output_tokens
+        except (httpx.TimeoutException, TimeoutError):
+            raise ModelProviderError(
+                ModelFailureCode.TIMEOUT,
+                "The model provider timed out.",
+                retryable=True,
+            ) from None
+        except httpx.HTTPError:
+            raise ModelProviderError(
+                ModelFailureCode.UNAVAILABLE,
+                "The model provider could not be reached.",
+                retryable=True,
+            ) from None
         except (IndexError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             raise ModelProviderError(
                 ModelFailureCode.INVALID_RESPONSE,
                 "The model provider returned an invalid structured response.",
                 retryable=True,
             ) from None
+        finally:
+            if self._stream:
+                await response.aclose()
 
     def _http_client(self) -> httpx.AsyncClient:
         if self._client is None:
@@ -209,16 +232,19 @@ class HttpStructuredModelProvider:
     ) -> httpx.Response:
         key = self._api_key.get_secret_value()
         strict_schema = _strict_json_schema(json_schema)
-        return await client.post(
+        request = client.build_request(
+            "POST",
             f"{self._base_url}/responses",
             headers={"Authorization": f"Bearer {key}"},
             json={
                 "model": self.model,
                 "input": prompt,
-                "reasoning": {"effort": "low"},
-                "max_output_tokens": 1200,
+                "reasoning": {"effort": self._reasoning_effort},
+                "max_output_tokens": self._max_output_tokens,
                 "store": False,
+                "stream": self._stream,
                 "text": {
+                    "verbosity": self._verbosity,
                     "format": {
                         "type": "json_schema",
                         "name": schema_name,
@@ -228,6 +254,9 @@ class HttpStructuredModelProvider:
                 },
             },
         )
+        if self._stream:
+            return await client.send(request, stream=True)
+        return await client.send(request)
 
     def _response_content(self, body: dict[str, Any]) -> object:
         if isinstance(body.get("output_text"), str):
@@ -245,6 +274,82 @@ class HttpStructuredModelProvider:
                 if isinstance(block, dict) and isinstance(block.get("text"), str):
                     return block["text"]
         raise KeyError("output_text")
+
+    async def _streamed_response_body(
+        self,
+        response: httpx.Response,
+    ) -> dict[str, Any]:
+        deltas: list[str] = []
+        completed_response: dict[str, Any] | None = None
+        async for line in response.aiter_lines():
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].strip()
+            if not payload or payload == "[DONE]":
+                continue
+            event = json.loads(payload)
+            if not isinstance(event, dict):
+                continue
+            if event.get("type") == "response.output_text.delta":
+                delta = event.get("delta")
+                if isinstance(delta, str):
+                    deltas.append(delta)
+            if event.get("type") == "response.completed":
+                value = event.get("response")
+                if isinstance(value, dict):
+                    completed_response = value
+        body = completed_response or {}
+        if deltas:
+            body["output_text"] = "".join(deltas)
+        return body
+
+
+class GeminiStructuredModelProvider(HttpStructuredModelProvider):
+    """Low-latency structured intake through Gemini's OpenAI-compatible API."""
+
+    async def _request(
+        self,
+        client: httpx.AsyncClient,
+        *,
+        prompt: str,
+        schema_name: str,
+        json_schema: dict[str, Any],
+    ) -> httpx.Response:
+        key = self._api_key.get_secret_value()
+        strict_schema = _strict_json_schema(json_schema)
+        return await client.post(
+            f"{self._base_url}/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": self.model,
+                "messages": [{"role": "user", "content": prompt}],
+                "reasoning_effort": "low",
+                "max_tokens": 600,
+                "response_format": {
+                    "type": "json_schema",
+                    "json_schema": {
+                        "name": schema_name,
+                        "schema": strict_schema,
+                        "strict": True,
+                    },
+                },
+            },
+        )
+
+    def _response_content(self, body: dict[str, Any]) -> object:
+        choices = body.get("choices")
+        if not isinstance(choices, list) or not choices:
+            raise KeyError("choices")
+        choice = choices[0]
+        if not isinstance(choice, dict):
+            raise KeyError("choice")
+        message = choice.get("message")
+        if not isinstance(message, dict):
+            raise KeyError("message")
+        content = message.get("content")
+        if not isinstance(content, str):
+            raise KeyError("content")
+        return content
 
 
 class ModelRouter:
@@ -275,13 +380,19 @@ class ModelRouter:
         output_type: type[OutputModelT],
     ) -> tuple[OutputModelT, ModelCallMetadata]:
         primary_name = self._intake_provider if task is ModelTask.INTAKE else self._final_provider
-        provider_names = list(dict.fromkeys([primary_name, self._fallback_provider]))
+        provider_names = (
+            list(dict.fromkeys([primary_name, self._fallback_provider]))
+            if task is ModelTask.FINAL_EXPLANATION
+            else [primary_name]
+        )
         fallback_reason: str | None = None
 
         for provider_index, provider_name in enumerate(provider_names):
             provider = self._providers.get(provider_name)
             if provider is None:
                 fallback_reason = ModelFailureCode.NOT_CONFIGURED.value
+                if task is ModelTask.FINAL_EXPLANATION:
+                    break
                 continue
             for attempt in range(self._max_attempts):
                 started = monotonic()
@@ -317,6 +428,17 @@ class ModelRouter:
                 except ModelProviderError as exc:
                     error = exc
                 fallback_reason = error.code.value
+                if (
+                    task is ModelTask.FINAL_EXPLANATION
+                    and provider_index == 0
+                    and error.code
+                    not in {
+                        ModelFailureCode.TIMEOUT,
+                        ModelFailureCode.RATE_LIMIT,
+                        ModelFailureCode.INVALID_RESPONSE,
+                    }
+                ):
+                    raise AllModelProvidersFailed() from error
                 if not error.retryable or attempt + 1 >= self._max_attempts:
                     break
         raise AllModelProvidersFailed()
@@ -332,18 +454,41 @@ def build_model_router(settings: Settings) -> ModelRouter:
     providers: dict[str, StructuredModelProvider] = {}
     bounded_timeout = min(settings.agent_model_timeout_seconds, 15.0)
     if settings.openai_api_key is not None:
-        providers["openai"] = HttpStructuredModelProvider(
+        providers["openai-luna"] = HttpStructuredModelProvider(
             name="openai",
             model=settings.openai_primary_model,
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url,
             timeout_seconds=bounded_timeout,
+            reasoning_effort="none",
+            verbosity="low",
+            stream=True,
+            max_output_tokens=600,
+        )
+        providers["openai-terra"] = HttpStructuredModelProvider(
+            name="openai",
+            model=settings.openai_fallback_model,
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
+            timeout_seconds=bounded_timeout,
+            reasoning_effort="none",
+            verbosity="low",
+            stream=True,
+            max_output_tokens=600,
+        )
+    if settings.gemini_api_key is not None:
+        providers["gemini"] = GeminiStructuredModelProvider(
+            name="gemini",
+            model=settings.gemini_intake_model,
+            api_key=settings.gemini_api_key,
+            base_url=settings.gemini_base_url,
+            timeout_seconds=min(bounded_timeout, 8.0),
         )
     return ModelRouter(
         providers=providers,
-        intake_provider="openai",
-        final_provider="openai",
-        fallback_provider="openai",
+        intake_provider="gemini",
+        final_provider="openai-luna",
+        fallback_provider="openai-terra",
         timeout_seconds=bounded_timeout,
         max_attempts=1,
     )

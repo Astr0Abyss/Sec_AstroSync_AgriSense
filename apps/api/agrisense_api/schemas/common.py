@@ -28,6 +28,16 @@ class ReadinessCheckStatus(StrEnum):
     ERROR = "error"
 
 
+class DataOrigin(StrEnum):
+    """Truthful origin label for provider and calculated results."""
+
+    LIVE = "live"
+    CACHED = "cached"
+    FALLBACK = "fallback"
+    ESTIMATED = "estimated"
+    UNAVAILABLE = "unavailable"
+
+
 class ReadinessResponse(APIModel):
     status: ReadinessStatus
     checks: dict[str, ReadinessCheckStatus]

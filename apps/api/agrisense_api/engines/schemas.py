@@ -6,7 +6,7 @@ from enum import StrEnum
 
 from pydantic import Field, field_validator
 
-from agrisense_api.schemas.common import APIModel
+from agrisense_api.schemas.common import APIModel, DataOrigin
 
 
 class AreaUnit(StrEnum):
@@ -40,6 +40,7 @@ class WeatherObservation(APIModel):
     max_daily_rain_mm: Decimal = Field(ge=0)
     max_wind_kph: Decimal = Field(ge=0)
     is_stale: bool = False
+    data_origin: DataOrigin = DataOrigin.ESTIMATED
 
 
 class WeatherRiskRequest(APIModel):
@@ -64,6 +65,12 @@ class FinanceRequest(APIModel):
     crop_id: str = Field(min_length=1, max_length=100)
     farm_size: Decimal = Field(gt=0)
     farm_size_unit: AreaUnit
+    budget_bdt: Decimal | None = Field(default=None, ge=0)
+
+
+class BudgetStatus(StrEnum):
+    WITHIN_BUDGET = "WITHIN_BUDGET"
+    OVER_BUDGET = "OVER_BUDGET"
 
 
 class FinancialLineItem(APIModel):
@@ -92,12 +99,19 @@ class FinancialProjectionResult(APIModel):
     break_even_price_bdt_per_kg: Decimal
     break_even_yield_total_kg: Decimal
     break_even_yield_kg_per_acre: Decimal
+    cost_per_acre_bdt: Decimal
+    farmer_budget_bdt: Decimal | None = None
+    budget_status: BudgetStatus | None = None
+    budget_gap_bdt: Decimal | None = None
+    affordable_area_acres: Decimal | None = None
     source_ids: list[str]
     assumptions: list[str]
+    data_origin: DataOrigin = DataOrigin.ESTIMATED
     formula_version: str = "deterministic-finance-v1"
 
 
 class CropRankingRequest(APIModel):
+    location: str = Field(min_length=1, max_length=500)
     season: str = Field(min_length=1, max_length=100)
     soil_type: str = Field(min_length=1, max_length=100)
     water_availability: WaterAvailability
@@ -107,7 +121,7 @@ class CropRankingRequest(APIModel):
     weather: WeatherObservation
     top_k: int = Field(default=3, ge=3, le=7)
 
-    @field_validator("season", "soil_type")
+    @field_validator("location", "season", "soil_type")
     @classmethod
     def strip_nonempty_text(cls, value: str) -> str:
         stripped = value.strip()
@@ -120,6 +134,7 @@ class CropScoreBreakdown(APIModel):
     season: Decimal
     soil: Decimal
     water: Decimal
+    location: Decimal
     budget: Decimal
     weather: Decimal
     profitability: Decimal
@@ -137,8 +152,13 @@ class RankedCrop(APIModel):
     estimated_cost_bdt: Decimal
     estimated_profit_bdt: Decimal
     expected_yield_kg: Decimal
+    cost_per_acre_bdt: Decimal
+    budget_status: BudgetStatus
+    budget_gap_bdt: Decimal
+    affordable_area_acres: Decimal
     assumptions: list[str]
     source_ids: list[str]
+    data_origin: DataOrigin = DataOrigin.ESTIMATED
 
 
 class CropRankingResponse(APIModel):
@@ -151,7 +171,8 @@ class CropRankingResponse(APIModel):
 class CalendarRequest(APIModel):
     crop_id: str = Field(min_length=1, max_length=100)
     season: str = Field(min_length=1, max_length=100)
-    planting_date: date
+    planting_date: date | None = None
+    location: str = Field(min_length=1, max_length=500)
     farm_size: Decimal = Field(gt=0)
     farm_size_unit: AreaUnit
     weather: WeatherObservation
@@ -169,7 +190,8 @@ class CalendarActivity(APIModel):
     sequence: int = Field(ge=1)
     activity_type: CalendarActivityType
     title: str
-    scheduled_date: date
+    scheduled_date: date | None = None
+    timing_window: str
     quantity: Decimal | None = None
     unit: str | None = None
     source_ids: list[str]
@@ -182,10 +204,14 @@ class CalendarResult(APIModel):
     crop_id: str
     crop: str
     season: str
-    planting_date: date
-    harvest_date: date
+    planting_date: date | None = None
+    harvest_date: date | None = None
+    planting_window_start: str
+    planting_window_end: str
+    planning_basis: str
     normalized_area_acres: Decimal
     activities: list[CalendarActivity]
     source_ids: list[str]
     assumptions: list[str]
+    data_origin: DataOrigin = DataOrigin.ESTIMATED
     deterministic_policy_version: str = "season-calendar-v1"

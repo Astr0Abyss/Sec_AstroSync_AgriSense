@@ -54,6 +54,12 @@ export type ProgressEventType =
   | "run.failed";
 
 export type ApiDecimal = string | number;
+export type DataOrigin =
+  | "live"
+  | "cached"
+  | "fallback"
+  | "estimated"
+  | "unavailable";
 export type IntakeField =
   | "location"
   | "farm_size"
@@ -88,6 +94,7 @@ export interface CropScoreBreakdown {
   season: ApiDecimal;
   soil: ApiDecimal;
   water: ApiDecimal;
+  location: ApiDecimal;
   budget: ApiDecimal;
   weather: ApiDecimal;
   profitability: ApiDecimal;
@@ -105,8 +112,13 @@ export interface RankedCrop {
   estimated_cost_bdt: ApiDecimal;
   estimated_profit_bdt: ApiDecimal;
   expected_yield_kg: ApiDecimal;
+  cost_per_acre_bdt: ApiDecimal;
+  budget_status: "WITHIN_BUDGET" | "OVER_BUDGET";
+  budget_gap_bdt: ApiDecimal;
+  affordable_area_acres: ApiDecimal;
   assumptions: string[];
   source_ids: string[];
+  data_origin: DataOrigin;
 }
 
 export interface AgentCitation {
@@ -116,13 +128,15 @@ export interface AgentCitation {
   organization: string;
   source_url?: string | null;
   similarity_score: number;
+  data_origin: DataOrigin;
 }
 
 export interface SeasonActivity {
   sequence: number;
   activity_type: CalendarActivityType;
   title: string;
-  scheduled_date: string;
+  scheduled_date: string | null;
+  timing_window: string;
   quantity: ApiDecimal | null;
   unit: string | null;
   source_ids: string[];
@@ -135,12 +149,16 @@ export interface SeasonPlan {
   crop_id: string;
   crop: string;
   season: string;
-  planting_date: string;
-  harvest_date: string;
+  planting_date: string | null;
+  harvest_date: string | null;
+  planting_window_start: string;
+  planting_window_end: string;
+  planning_basis: string;
   normalized_area_acres: ApiDecimal;
   activities: SeasonActivity[];
   source_ids: string[];
   assumptions: string[];
+  data_origin: DataOrigin;
   deterministic_policy_version: string;
 }
 
@@ -170,8 +188,14 @@ export interface FinanceProjection {
   break_even_price_bdt_per_kg: ApiDecimal;
   break_even_yield_total_kg: ApiDecimal;
   break_even_yield_kg_per_acre: ApiDecimal;
+  cost_per_acre_bdt: ApiDecimal;
+  farmer_budget_bdt: ApiDecimal | null;
+  budget_status: "WITHIN_BUDGET" | "OVER_BUDGET" | null;
+  budget_gap_bdt: ApiDecimal | null;
+  affordable_area_acres: ApiDecimal | null;
   source_ids: string[];
   assumptions: string[];
+  data_origin: DataOrigin;
   formula_version: string;
 }
 
@@ -182,6 +206,7 @@ export interface WeatherEvidence {
   max_daily_rain_mm: ApiDecimal;
   max_wind_kph: ApiDecimal;
   is_stale: boolean;
+  data_origin: DataOrigin;
 }
 
 export type EmptyAgentSafeOutput = Record<string, never>;
@@ -191,6 +216,7 @@ export interface IntakeFollowUpSafeOutput {
   missing_fields: string[];
   requested_field: IntakeField | null;
   collected_intake?: FarmerIntake;
+  data_origins?: Record<string, DataOrigin>;
 }
 
 export interface LocationConfirmationSafeOutput {
@@ -198,6 +224,7 @@ export interface LocationConfirmationSafeOutput {
   message: string;
   candidates: LocationCandidate[];
   collected_intake?: FarmerIntake;
+  data_origins?: Record<string, DataOrigin>;
 }
 
 export interface CropSelectionSafeOutput {
@@ -208,6 +235,7 @@ export interface CropSelectionSafeOutput {
   citations: AgentCitation[];
   evidence_warning: string | null;
   collected_intake?: FarmerIntake;
+  data_origins?: Record<string, DataOrigin>;
 }
 
 export interface CropRankingResponse {
@@ -229,6 +257,7 @@ export interface CompletedAgentSafeOutput {
   citations: AgentCitation[];
   source_ids: string[];
   collected_intake?: FarmerIntake;
+  data_origins?: Record<string, DataOrigin>;
 }
 
 export interface FailedAgentSafeOutput {
@@ -236,6 +265,7 @@ export interface FailedAgentSafeOutput {
   retryable: boolean;
   error_code: string;
   collected_intake?: FarmerIntake;
+  data_origins?: Record<string, DataOrigin>;
 }
 
 export type AgentSafeOutput =
@@ -299,11 +329,13 @@ async function requestJson<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
+  const accountToken = getAccountToken();
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...(accountToken ? { Authorization: `Bearer ${accountToken}` } : {}),
       ...init?.headers,
     },
   });
@@ -426,9 +458,11 @@ export async function streamProgress(
   const absoluteUrl = streamUrl.startsWith("http")
     ? streamUrl
     : `${API_BASE_URL}${streamUrl}`;
+  const accountToken = getAccountToken();
   const response = await fetch(absoluteUrl, {
     headers: {
       Accept: "text/event-stream",
+      ...(accountToken ? { Authorization: `Bearer ${accountToken}` } : {}),
       ...(options.lastEventId === undefined
         ? {}
         : { "Last-Event-ID": String(options.lastEventId) }),
@@ -560,3 +594,4 @@ export function isAbortError(error: unknown): boolean {
     (error instanceof Error && error.name === "AbortError")
   );
 }
+import { getAccountToken } from "@/lib/auth-session";

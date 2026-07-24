@@ -98,6 +98,7 @@ class MemoryTraceRepository:
         run_id: UUID,
         *,
         status: AgentRunStatus,
+        safe_input: dict[str, Any] | None = None,
         safe_output: dict[str, Any] | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
@@ -116,6 +117,8 @@ class MemoryTraceRepository:
             run.completed_at = datetime.now(UTC)
         if safe_output is not None:
             run.safe_output = safe_output
+        if safe_input is not None:
+            run.safe_input = safe_input
         run.error_code = error_code
         run.error_message = error_message
         if provider is not None:
@@ -174,6 +177,9 @@ class MemoryTraceRepository:
         step.error_message = error_message
         step.completed_at = datetime.now(UTC)
         return step
+
+    async def flush_steps(self) -> None:
+        return None
 
     async def list_steps(self, run_id: UUID) -> list[StepTraceRecord]:
         return sorted(

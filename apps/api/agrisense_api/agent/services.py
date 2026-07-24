@@ -27,8 +27,8 @@ from agrisense_api.rag.embeddings import OpenAIEmbeddingProvider
 from agrisense_api.rag.retrieval import PgvectorRetriever
 from agrisense_api.rag.schemas import RagRetrievalQuery, RagRetrievalResult
 from agrisense_api.schemas.agent import ConfirmedLocation
-from agrisense_api.schemas.intake import FarmerIntake, season_matches
-from agrisense_api.schemas.location import LocationCandidate, LocationSearchInput
+from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.location import LocationSearchInput, LocationSearchResult
 from agrisense_api.schemas.weather import WeatherRequest, WeatherResult
 from agrisense_api.services.location import LocationSearchService
 from agrisense_api.services.weather import get_weather
@@ -43,7 +43,7 @@ class AgentServiceError(RuntimeError):
 
 
 class AgentServices(Protocol):
-    async def search_locations(self, location_text: str) -> list[LocationCandidate]: ...
+    async def search_locations(self, location_text: str) -> LocationSearchResult: ...
 
     async def fetch_weather(self, location: ConfirmedLocation) -> WeatherResult: ...
 
@@ -98,7 +98,7 @@ class RealAgentServices:
         self._finance = DeterministicFinancialEngine(crop_repository)
         self._calendar = DeterministicSeasonCalendarEngine(crop_repository)
 
-    async def search_locations(self, location_text: str) -> list[LocationCandidate]:
+    async def search_locations(self, location_text: str) -> LocationSearchResult:
         parts = [part.strip() for part in location_text.split(",") if part.strip()]
         if not parts:
             raise AgentServiceError("invalid_location", "A Bangladesh location is required.")
@@ -107,7 +107,7 @@ class RealAgentServices:
         result = await self._location_service.search(
             LocationSearchInput(district=district, upazila=upazila)
         )
-        return result.candidates
+        return result
 
     async def fetch_weather(self, location: ConfirmedLocation) -> WeatherResult:
         return await get_weather(
@@ -160,6 +160,7 @@ class RealAgentServices:
         farm_size, area_unit = _area(intake)
         return await self._ranking.rank(
             CropRankingRequest(
+                location=_required_text(intake.location, "location"),
                 season=_required_text(intake.target_season, "target season"),
                 soil_type=_required_text(intake.soil_type, "soil type"),
                 water_availability=_water_availability(intake.water_availability),
@@ -167,7 +168,7 @@ class RealAgentServices:
                 farm_size=farm_size,
                 farm_size_unit=area_unit,
                 weather=weather,
-                top_k=3,
+                top_k=7,
             )
         )
 
@@ -180,15 +181,12 @@ class RealAgentServices:
         planting_date: date | None,
     ) -> CalendarResult:
         farm_size, area_unit = _area(intake)
-        selected_date = planting_date or await self._next_planting_date(
-            crop_id,
-            _required_text(intake.target_season, "target season"),
-        )
         return await self._calendar.build(
             CalendarRequest(
                 crop_id=crop_id,
                 season=_required_text(intake.target_season, "target season"),
-                planting_date=selected_date,
+                planting_date=planting_date,
+                location=_required_text(intake.location, "location"),
                 farm_size=farm_size,
                 farm_size_unit=area_unit,
                 weather=weather,
@@ -207,45 +205,9 @@ class RealAgentServices:
                 crop_id=crop_id,
                 farm_size=farm_size,
                 farm_size_unit=area_unit,
+                budget_bdt=_required_decimal(intake.budget, "budget"),
             )
         )
-
-    async def _next_planting_date(self, crop_id: str, season: str) -> date:
-        crop = await self._crop_repository.get_crop(crop_id)
-        if crop is None:
-            raise AgentServiceError("crop_not_found", "The selected crop was not found.")
-        planting_types = {"sowing", "planting", "transplanting", "nursery_sowing"}
-        rows = [
-            row
-            for row in crop.calendar
-            if row.activity_type in planting_types
-            and (
-                (row.season is not None and season_matches(row.season, season))
-                or _normalize(season) in _normalize(row.activity)
-            )
-            and row.start_month_day is not None
-        ]
-        if not rows:
-            rows = [
-                row
-                for row in crop.calendar
-                if row.activity_type in planting_types and row.start_month_day is not None
-            ]
-        if not rows:
-            raise AgentServiceError(
-                "calendar_data_missing",
-                "The selected crop has no structured planting window.",
-            )
-        start_month_day = sorted(rows, key=lambda row: row.record_id)[0].start_month_day
-        if start_month_day is None:
-            raise AgentServiceError(
-                "calendar_data_missing",
-                "The selected crop has no structured planting window.",
-            )
-        month, day = map(int, start_month_day.split("-"))
-        today = date.today()
-        candidate = date(today.year, month, day)
-        return candidate if candidate >= today else date(today.year + 1, month, day)
 
 
 def weather_observation(result: WeatherResult) -> WeatherObservation:
@@ -281,6 +243,7 @@ def weather_observation(result: WeatherResult) -> WeatherObservation:
         max_daily_rain_mm=Decimal(str(max(rain_values))),
         max_wind_kph=Decimal(str(max(wind_values))),
         is_stale=result.is_stale,
+        data_origin=result.data_origin,
     )
 
 

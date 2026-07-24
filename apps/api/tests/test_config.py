@@ -12,16 +12,19 @@ def test_external_secrets_are_optional() -> None:
         database_url="",
         database_url_direct="",
         openai_api_key="",
+        gemini_api_key="",
     )
 
     assert settings.database_url is None
     assert settings.database_url_direct is None
     assert settings.openai_api_key is None
-    assert settings.openai_primary_model == "gpt-5.6-sol"
+    assert settings.openai_primary_model == "gpt-5.6-luna"
+    assert settings.openai_fallback_model == "gpt-5.6-terra"
+    assert settings.gemini_api_key is None
+    assert settings.gemini_intake_model == "gemini-3.5-flash"
     assert settings.agent_model_timeout_seconds == 15
     assert settings.agent_total_timeout_seconds == 75
     assert not hasattr(settings, "nvidia_api_key")
-    assert not hasattr(settings, "gemini_api_key")
 
 
 def test_settings_load_from_environment_without_env_file(

@@ -429,6 +429,53 @@ async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow(
     assert len(repository.runs) == 1
 
 
+async def test_selection_recalculates_from_stored_inputs_and_preserves_planting_window() -> None:
+    async with _agent_client() as (client, _, _, _):
+        conversation_id = _conversation_id(client)
+        payload = _complete_payload(conversation_id)
+        payload["planting_date"] = None
+        payload["intake"]["farm_size"] = {"value": "1.25", "unit": "acre"}
+        payload["intake"]["budget"] = "1300"
+
+        run_id, first_events, _ = await _create_and_stream(client, payload)
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        selected_crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+        selection = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": selected_crop_id},
+        )
+        assert selection.status_code == 202
+        await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert first_events.index("crops_ranked") < first_events.index("crop_selection_required")
+    assert waiting["safe_output"]["collected_intake"]["farm_size"] == {
+        "value": "1.25",
+        "unit": "acre",
+    }
+    assert waiting["safe_output"]["data_origins"] == {
+        "weather": "fallback",
+        "rag": "cached",
+        "ranking": "estimated",
+    }
+    assert final["status"] == "completed"
+    assert final["safe_output"]["season_plan"]["normalized_area_acres"] == "1.25"
+    assert final["safe_output"]["season_plan"]["planning_basis"] == ("structured_planting_window")
+    assert final["safe_output"]["season_plan"]["planting_date"] is None
+    assert final["safe_output"]["season_plan"]["harvest_date"] is None
+    assert final["safe_output"]["finance"]["normalized_area_acres"] == "1.25"
+    assert final["safe_output"]["finance"]["farmer_budget_bdt"] == "1300"
+    assert final["safe_output"]["finance"]["budget_gap_bdt"] == "0"
+    assert final["safe_output"]["data_origins"] == {
+        "weather": "fallback",
+        "rag": "cached",
+        "ranking": "estimated",
+        "calendar": "estimated",
+        "finance": "estimated",
+        "explanation": "live",
+    }
+
+
 async def test_low_confidence_rag_preserves_calculations_and_warns() -> None:
     services = Tier0TestServices(rag_score=0.1)
     async with _agent_client(services=services) as (client, _, _, _):
@@ -571,7 +618,7 @@ async def test_intake_provider_outage_returns_targeted_follow_up() -> None:
     assert run["status"] == "waiting_for_input"
     assert run["error_code"] is None
     assert run["safe_output"]["requested_field"] == "location"
-    assert "OpenAI" in run["safe_output"]["message"]
+    assert "Gemini" in run["safe_output"]["message"]
     assert context.failed_conversations == []
     serialized = json.dumps(run)
     assert "api_key" not in serialized

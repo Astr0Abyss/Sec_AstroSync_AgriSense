@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any, cast
 
 import httpx
@@ -8,8 +9,11 @@ from pydantic import SecretStr
 
 from agrisense_api.agent.model_routing import (
     AllModelProvidersFailed,
+    FinalExplanation,
     HttpStructuredModelProvider,
     IntakeExtraction,
+    ModelFailureCode,
+    ModelProviderError,
     ModelRouter,
     ModelTask,
     _strict_json_schema,
@@ -22,13 +26,18 @@ class RecordingHttpClient:
         self.url: str | None = None
         self.payload: dict[str, Any] | None = None
 
-    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
+    def build_request(self, method: str, url: str, **kwargs: Any) -> httpx.Request:
+        request = httpx.Request(method, url, **kwargs)
         self.url = url
-        self.payload = cast(dict[str, Any], kwargs["json"])
-        return httpx.Response(status_code=200, json={})
+        self.payload = cast(dict[str, Any], json.loads(request.content))
+        return request
+
+    async def send(self, request: httpx.Request, *, stream: bool = False) -> httpx.Response:
+        del stream
+        return httpx.Response(status_code=200, request=request, json={})
 
 
-async def test_provider_timeout_uses_configured_fallback() -> None:
+async def test_final_timeout_uses_configured_terra_fallback() -> None:
     primary = ScriptedModelProvider("primary", fail=retryable_timeout())
     fallback = ScriptedModelProvider("fallback")
     router = ModelRouter(
@@ -41,17 +50,17 @@ async def test_provider_timeout_uses_configured_fallback() -> None:
     )
 
     result, metadata = await router.generate(
-        task=ModelTask.INTAKE,
-        prompt="Extract only explicit fields.",
-        output_type=IntakeExtraction,
+        task=ModelTask.FINAL_EXPLANATION,
+        prompt="Explain deterministic results.",
+        output_type=FinalExplanation,
     )
 
-    assert result.intake.model_dump(exclude_none=True) == {}
+    assert result.message
     assert metadata.provider == "fallback"
     assert metadata.model == "fallback-test-model"
     assert metadata.fallback_reason == "model_timeout"
-    assert primary.calls == ["IntakeExtraction"]
-    assert fallback.calls == ["IntakeExtraction"]
+    assert primary.calls == ["FinalExplanation"]
+    assert fallback.calls == ["FinalExplanation"]
 
 
 async def test_all_provider_failure_raises_one_sanitized_error() -> None:
@@ -68,13 +77,42 @@ async def test_all_provider_failure_raises_one_sanitized_error() -> None:
 
     with pytest.raises(AllModelProvidersFailed) as exc_info:
         await router.generate(
-            task=ModelTask.INTAKE,
-            prompt="Extract only explicit fields.",
-            output_type=IntakeExtraction,
+            task=ModelTask.FINAL_EXPLANATION,
+            prompt="Explain deterministic results.",
+            output_type=FinalExplanation,
         )
 
     assert exc_info.value.safe_message
     assert "key" not in exc_info.value.safe_message.casefold()
+
+
+async def test_final_unavailable_does_not_use_terra_fallback() -> None:
+    primary = ScriptedModelProvider(
+        "luna",
+        fail=ModelProviderError(
+            ModelFailureCode.UNAVAILABLE,
+            "The provider is unavailable.",
+            retryable=True,
+        ),
+    )
+    fallback = ScriptedModelProvider("terra")
+    router = ModelRouter(
+        providers={"luna": primary, "terra": fallback},
+        intake_provider="luna",
+        final_provider="luna",
+        fallback_provider="terra",
+        timeout_seconds=1,
+        max_attempts=1,
+    )
+
+    with pytest.raises(AllModelProvidersFailed):
+        await router.generate(
+            task=ModelTask.FINAL_EXPLANATION,
+            prompt="Explain deterministic results.",
+            output_type=FinalExplanation,
+        )
+
+    assert fallback.calls == []
 
 
 def test_strict_json_schema_requires_every_object_property() -> None:
@@ -112,13 +150,17 @@ def test_responses_parser_skips_reasoning_items() -> None:
     assert content == '{"intake": {}}'
 
 
-async def test_openai_responses_request_uses_bounded_low_reasoning() -> None:
+async def test_luna_request_streams_with_none_reasoning_and_low_verbosity() -> None:
     provider = HttpStructuredModelProvider(
         name="openai",
-        model="test-model",
+        model="gpt-5.6-luna",
         api_key=SecretStr("test-key"),
         base_url="https://example.invalid/v1",
         timeout_seconds=1,
+        reasoning_effort="none",
+        verbosity="low",
+        stream=True,
+        max_output_tokens=600,
     )
     client = RecordingHttpClient()
 
@@ -132,6 +174,9 @@ async def test_openai_responses_request_uses_bounded_low_reasoning() -> None:
     assert response.status_code == 200
     assert client.url == "https://example.invalid/v1/responses"
     assert client.payload is not None
-    assert client.payload["reasoning"] == {"effort": "low"}
-    assert client.payload["max_output_tokens"] == 1200
+    assert client.payload["reasoning"] == {"effort": "none"}
+    assert client.payload["text"]["verbosity"] == "low"
+    assert client.payload["stream"] is True
+    assert client.payload["max_output_tokens"] == 600
     assert client.payload["store"] is False
+    await response.aclose()

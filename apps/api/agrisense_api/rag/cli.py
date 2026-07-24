@@ -14,8 +14,20 @@ from sqlalchemy.engine import make_url
 from agrisense_api.core.config import Settings
 from agrisense_api.db.session import DatabaseManager
 from agrisense_api.rag.embeddings import FakeEmbeddingProvider, OpenAIEmbeddingProvider
-from agrisense_api.rag.handoff import TABLE_SPECS, load_handoff
-from agrisense_api.rag.ingestion import dry_run_stats, ingest_bundle, verify_development_data
+from agrisense_api.rag.handoff import (
+    TABLE_SPECS,
+    HandoffBundle,
+    load_handoff,
+    load_rag_chunks_file,
+    load_source_references_file,
+    split_source_ids,
+)
+from agrisense_api.rag.ingestion import (
+    dry_run_stats,
+    ingest_bundle,
+    ingest_vectors,
+    verify_development_data,
+)
 from agrisense_api.rag.retrieval import PgvectorRetriever
 from agrisense_api.rag.schemas import RagRetrievalQuery
 
@@ -90,6 +102,48 @@ async def _ingest(args: argparse.Namespace) -> None:
         await database.dispose()
 
 
+async def _ingest_vectors(args: argparse.Namespace) -> None:
+    settings = Settings()
+    chunks = load_rag_chunks_file(args.chunks_file.resolve())
+    source_references = load_source_references_file(args.source_manifest.resolve())
+    source_ids = frozenset(
+        source_id for chunk in chunks for source_id in split_source_ids(chunk.source)
+    )
+    unresolved = source_ids - source_references.keys()
+    if unresolved:
+        _fail(f"Source manifest does not resolve chunk source IDs: {sorted(unresolved)}")
+    bundle = HandoffBundle(
+        tables=(),
+        rag_chunks=chunks,
+        source_ids=source_ids,
+        source_references=source_references,
+    )
+    if args.dry_run:
+        output = dry_run_stats(
+            bundle,
+            embedding_model=settings.openai_embedding_model,
+            embedding_dimensions=settings.openai_embedding_dimensions,
+            vector_only=True,
+        )
+        print(output.model_dump_json(indent=2))
+        return
+
+    database = _require_development_database(settings)
+    provider = _embedding_provider(settings, fake=args.fake_embeddings)
+    try:
+        async with database.session() as session:
+            output = await ingest_vectors(
+                session,
+                bundle,
+                provider,
+                batch_size=settings.rag_ingestion_batch_size,
+            )
+        print(output.model_dump_json(indent=2))
+    finally:
+        await provider.close()
+        await database.dispose()
+
+
 async def _verify(_: argparse.Namespace) -> None:
     settings = Settings()
     database = _require_development_database(settings)
@@ -143,6 +197,16 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser.add_argument("--dry-run", action="store_true")
     ingest_parser.add_argument("--fake-embeddings", action="store_true", help=argparse.SUPPRESS)
     ingest_parser.set_defaults(handler=_ingest)
+
+    vector_parser = subparsers.add_parser(
+        "ingest-vectors",
+        help="Incrementally ingest only RAG documents, chunks, and required embeddings.",
+    )
+    vector_parser.add_argument("--chunks-file", type=Path, required=True)
+    vector_parser.add_argument("--source-manifest", type=Path, required=True)
+    vector_parser.add_argument("--dry-run", action="store_true")
+    vector_parser.add_argument("--fake-embeddings", action="store_true", help=argparse.SUPPRESS)
+    vector_parser.set_defaults(handler=_ingest_vectors)
 
     verify_parser = subparsers.add_parser("verify")
     verify_parser.set_defaults(handler=_verify)

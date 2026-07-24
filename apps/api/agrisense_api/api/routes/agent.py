@@ -136,13 +136,13 @@ async def select_crop(
     offered = {
         str(item.get("crop_id"))
         for item in run.safe_output.get("crops", [])
-        if isinstance(item, dict)
+        if isinstance(item, dict) and item.get("budget_status") == "WITHIN_BUDGET"
     }
     if payload.crop_id not in offered:
         raise APIError(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="INVALID_CROP_SELECTION",
-            message="Select one of the ranked crop candidates.",
+            message="Select a ranked crop that is within the confirmed budget.",
         )
     queued = await repository.claim_run_for_resume(
         run.id,
@@ -254,7 +254,7 @@ async def stream_agent_run_events(
     async def events() -> AsyncIterator[str]:
         claimed = await repository.claim_run_execution(run.id)
         if claimed is not None:
-            current = await _require_run(repository, run.id)
+            current = claimed
             resume = current.safe_input.get("resume")
             initial_state = None if isinstance(resume, dict) else _initial_state(current)
             async for event in stream_workflow(

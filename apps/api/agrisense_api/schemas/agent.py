@@ -15,7 +15,7 @@ from agrisense_api.engines.schemas import (
     RankedCrop,
     WeatherObservation,
 )
-from agrisense_api.schemas.common import APIModel
+from agrisense_api.schemas.common import APIModel, DataOrigin
 from agrisense_api.schemas.intake import FarmerIntake, RequiredIntakeField
 from agrisense_api.schemas.location import LocationCandidate
 
@@ -83,6 +83,7 @@ class AgentCitation(APIModel):
     organization: str
     source_url: str | None = None
     similarity_score: float
+    data_origin: DataOrigin = DataOrigin.CACHED
 
 
 class EmptyAgentSafeOutput(APIModel):
@@ -94,6 +95,7 @@ class IntakeFollowUpSafeOutput(APIModel):
     missing_fields: list[str]
     requested_field: str | None
     collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    data_origins: dict[str, DataOrigin] = Field(default_factory=dict)
 
 
 class LocationConfirmationSafeOutput(APIModel):
@@ -101,6 +103,7 @@ class LocationConfirmationSafeOutput(APIModel):
     message: str
     candidates: list[LocationCandidate]
     collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    data_origins: dict[str, DataOrigin] = Field(default_factory=dict)
 
 
 class CropSelectionSafeOutput(APIModel):
@@ -111,6 +114,7 @@ class CropSelectionSafeOutput(APIModel):
     citations: list[AgentCitation]
     evidence_warning: str | None = None
     collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    data_origins: dict[str, DataOrigin] = Field(default_factory=dict)
 
 
 class CompletedAgentSafeOutput(APIModel):
@@ -125,6 +129,7 @@ class CompletedAgentSafeOutput(APIModel):
     citations: list[AgentCitation]
     source_ids: list[str]
     collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    data_origins: dict[str, DataOrigin] = Field(default_factory=dict)
 
 
 class FailedAgentSafeOutput(APIModel):
@@ -132,6 +137,7 @@ class FailedAgentSafeOutput(APIModel):
     retryable: bool
     error_code: str
     collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    data_origins: dict[str, DataOrigin] = Field(default_factory=dict)
 
 
 AgentSafeOutput = (

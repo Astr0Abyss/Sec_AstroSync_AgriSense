@@ -89,6 +89,7 @@ class TraceRepository(Protocol):
         run_id: UUID,
         *,
         status: AgentRunStatus,
+        safe_input: dict[str, Any] | None = None,
         safe_output: dict[str, Any] | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
@@ -121,6 +122,8 @@ class TraceRepository(Protocol):
         error_class: str | None = None,
         error_message: str | None = None,
     ) -> StepTraceRecord: ...
+
+    async def flush_steps(self) -> None: ...
 
     async def list_steps(self, run_id: UUID) -> list[StepTraceRecord]: ...
 
@@ -168,6 +171,7 @@ def _step_record(model: AgentStep) -> StepTraceRecord:
 class SqlTraceRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        self._pending_steps: dict[UUID, AgentStep] = {}
 
     async def create_run(
         self,
@@ -220,13 +224,17 @@ class SqlTraceRepository:
         return _run_record(model) if model is not None else None
 
     async def claim_run_execution(self, run_id: UUID) -> RunTraceRecord | None:
+        now = datetime.now(UTC)
         model = await self._session.scalar(
             update(AgentRun)
             .where(
                 AgentRun.id == run_id,
                 AgentRun.status == AgentRunStatus.QUEUED.value,
             )
-            .values(status=AgentRunStatus.RUNNING.value)
+            .values(
+                status=AgentRunStatus.RUNNING.value,
+                started_at=now,
+            )
             .returning(AgentRun)
         )
         await self._session.commit()
@@ -273,6 +281,7 @@ class SqlTraceRepository:
         run_id: UUID,
         *,
         status: AgentRunStatus,
+        safe_input: dict[str, Any] | None = None,
         safe_output: dict[str, Any] | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
@@ -292,6 +301,8 @@ class SqlTraceRepository:
             model.completed_at = now
         if safe_output is not None:
             model.safe_output = safe_output
+        if safe_input is not None:
+            model.safe_input = safe_input
         model.error_code = error_code
         model.error_message = error_message
         if provider is not None:
@@ -333,7 +344,10 @@ class SqlTraceRepository:
             created_at=now,
         )
         self._session.add(model)
-        await self._session.commit()
+        # Keep the start record pending in this request-scoped repository.
+        # SSE already exposes the live "started" state; committing once when
+        # the step settles avoids a second cross-region Neon transaction.
+        self._pending_steps[model.id] = model
         return _step_record(model)
 
     async def finish_step(
@@ -347,7 +361,9 @@ class SqlTraceRepository:
         error_class: str | None = None,
         error_message: str | None = None,
     ) -> StepTraceRecord:
-        model = await self._session.get(AgentStep, step_id)
+        model = self._pending_steps.pop(step_id, None)
+        if model is None:
+            model = await self._session.get(AgentStep, step_id)
         if model is None:
             raise LookupError("Agent step not found")
         model.status = status.value
@@ -357,8 +373,10 @@ class SqlTraceRepository:
         model.error_class = error_class
         model.error_message = error_message
         model.completed_at = datetime.now(UTC)
-        await self._session.commit()
         return _step_record(model)
+
+    async def flush_steps(self) -> None:
+        await self._session.commit()
 
     async def list_steps(self, run_id: UUID) -> list[StepTraceRecord]:
         result = await self._session.scalars(

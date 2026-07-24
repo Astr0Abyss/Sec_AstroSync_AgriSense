@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import Field
 
-from agrisense_api.schemas.common import APIModel
+from agrisense_api.schemas.common import APIModel, DataOrigin
 
 
 class WeatherRequest(APIModel):
@@ -90,5 +90,6 @@ class WeatherResult(APIModel):
     daily: DailyForecast
     retrieved_at: datetime
     is_stale: bool
+    data_origin: DataOrigin = DataOrigin.LIVE
     attribution: str
     provider_meta: WeatherProviderMeta

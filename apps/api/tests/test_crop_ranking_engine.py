@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.ranking import DeterministicCropRankingEngine
@@ -20,6 +21,7 @@ from tests.support.crop_engines import crop_bundle
 
 def _request() -> CropRankingRequest:
     return CropRankingRequest(
+        location="Mithapukur, Rangpur",
         season="Rabi",
         soil_type="loam",
         water_availability=WaterAvailability.MODERATE,
@@ -62,6 +64,7 @@ async def test_returns_at_least_three_ranked_crops_with_breakdown() -> None:
                 crop.score_breakdown.season,
                 crop.score_breakdown.soil,
                 crop.score_breakdown.water,
+                crop.score_breakdown.location,
                 crop.score_breakdown.budget,
                 crop.score_breakdown.weather,
                 crop.score_breakdown.profitability,
@@ -105,7 +108,7 @@ async def test_season_incompatible_crops_are_filtered_from_ranking() -> None:
         "mustard",
         "wheat",
     }
-    assert all(crop.score_breakdown.season == Decimal("25") for crop in result.ranked_crops)
+    assert all(crop.score_breakdown.season == Decimal("20") for crop in result.ranked_crops)
     assert result.blocked_crops == {"aman-rice": "incompatible_season"}
 
 
@@ -145,3 +148,80 @@ async def test_incomplete_compatible_data_is_not_reported_as_a_season_shortage()
     assert exc_info.value.details["eligible_count"] == 2
     assert exc_info.value.details["season_compatible_count"] == 3
     assert exc_info.value.details["blocked_crops"] == ["potato"]
+
+
+@pytest.mark.asyncio
+async def test_over_budget_crop_is_visible_with_gap_and_affordable_area() -> None:
+    repository = InMemoryCropDataRepository(
+        [
+            crop_bundle("maize", cost_per_acre="1000"),
+            crop_bundle("mustard", cost_per_acre="1200"),
+            crop_bundle("potato", cost_per_acre="2000"),
+        ]
+    )
+    request = _request().model_copy(update={"budget_bdt": Decimal("1500")})
+
+    result = await DeterministicCropRankingEngine(repository).rank(request)
+    potato = next(crop for crop in result.ranked_crops if crop.crop_id == "potato")
+
+    assert potato.budget_status == "OVER_BUDGET"
+    assert potato.budget_gap_bdt == Decimal("500.00")
+    assert potato.affordable_area_acres == Decimal("0.7500")
+
+
+@pytest.mark.asyncio
+async def test_within_budget_crops_rank_before_higher_scoring_over_budget_crop() -> None:
+    repository = InMemoryCropDataRepository(
+        [
+            crop_bundle(
+                "affordable-a",
+                cost_per_acre="900",
+                price_per_kg="5",
+                water_need_mm="1300",
+            ),
+            crop_bundle(
+                "affordable-b",
+                cost_per_acre="1000",
+                price_per_kg="5",
+                water_need_mm="1300",
+            ),
+            crop_bundle(
+                "premium",
+                cost_per_acre="2000",
+                price_per_kg="100",
+                water_need_mm="300",
+            ),
+        ]
+    )
+    request = _request().model_copy(update={"budget_bdt": Decimal("1000")})
+
+    result = await DeterministicCropRankingEngine(repository).rank(request)
+
+    assert [crop.budget_status for crop in result.ranked_crops] == [
+        "WITHIN_BUDGET",
+        "WITHIN_BUDGET",
+        "OVER_BUDGET",
+    ]
+    assert result.ranked_crops[-1].crop_id == "premium"
+    assert result.ranked_crops[-1].budget_gap_bdt == Decimal("1000")
+    assert result.ranked_crops[-1].affordable_area_acres == Decimal("0.5")
+
+
+@pytest.mark.parametrize(
+    "missing_field",
+    [
+        "location",
+        "season",
+        "soil_type",
+        "water_availability",
+        "budget_bdt",
+        "farm_size",
+        "farm_size_unit",
+    ],
+)
+def test_ranking_rejects_every_missing_confirmed_input(missing_field: str) -> None:
+    payload = _request().model_dump()
+    payload.pop(missing_field)
+
+    with pytest.raises(ValidationError):
+        CropRankingRequest.model_validate(payload)

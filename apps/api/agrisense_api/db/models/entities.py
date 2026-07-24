@@ -29,10 +29,21 @@ EMPTY_ARRAY = sa.text("'[]'::jsonb")
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (sa.UniqueConstraint("external_subject", name="uq_users_external_subject"),)
+    __table_args__ = (
+        sa.UniqueConstraint("external_subject", name="uq_users_external_subject"),
+        sa.UniqueConstraint("phone_e164", name="uq_users_phone_e164"),
+        sa.CheckConstraint(
+            "mobile_operator IS NULL OR mobile_operator IN ('robi', 'airtel')",
+            name="mobile_operator",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True, server_default=NEW_UUID)
     external_subject: Mapped[str | None] = mapped_column(sa.String(255))
+    phone_e164: Mapped[str | None] = mapped_column(sa.String(16))
+    mobile_operator: Mapped[str | None] = mapped_column(sa.String(16))
+    password_hash: Mapped[str | None] = mapped_column(sa.String(128))
+    password_salt: Mapped[str | None] = mapped_column(sa.String(64))
     display_name: Mapped[str | None] = mapped_column(sa.String(160))
     preferred_language: Mapped[str] = mapped_column(
         sa.String(16), nullable=False, server_default=sa.text("'en'")
@@ -42,6 +53,26 @@ class User(Base):
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP_TZ, nullable=False, server_default=NOW, onupdate=sa.func.now()
     )
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        sa.UniqueConstraint("token_hash", name="uq_user_sessions_token_hash"),
+        sa.Index("ix_user_sessions_user_expires", "user_id", "expires_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True, server_default=NEW_UUID)
+    user_id: Mapped[UUID] = mapped_column(
+        UUID_TYPE, sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP_TZ)
+    last_used_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP_TZ, nullable=False, server_default=NOW
+    )
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False, server_default=NOW)
 
 
 class Farm(Base):

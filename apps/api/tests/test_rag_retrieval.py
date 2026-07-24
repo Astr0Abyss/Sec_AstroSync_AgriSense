@@ -28,3 +28,20 @@ def test_retrieval_statement_applies_crop_topic_status_and_top_k_filters() -> No
     assert "rag_chunks.validation_status" in compiled
     assert "cosine_distance" in compiled
     assert statement._limit_clause is not None
+
+
+def test_validated_status_includes_approved_and_limited_evidence() -> None:
+    statement = build_retrieval_statement(
+        RagRetrievalQuery(query="soil guidance", status="validated"),
+        [0.0] * 1536,
+    )
+    compiled = str(
+        statement.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": False},
+        )
+    )
+
+    assert "accepted_by_project_owner" in statement.compile().params.values()
+    assert "validated%" in statement.compile().params.values()
+    assert "LIKE" in compiled

@@ -26,6 +26,7 @@ async def test_generates_dated_full_season_calendar() -> None:
             crop_id="wheat",
             season="Rabi",
             planting_date=date(2026, 11, 15),
+            location="Mithapukur, Rangpur",
             farm_size=Decimal("2"),
             farm_size_unit=AreaUnit.ACRE,
             weather=WeatherObservation(
@@ -56,3 +57,36 @@ async def test_generates_dated_full_season_calendar() -> None:
     assert fertilizer.weather_affected is True
     assert WeatherRiskCode.FERTILIZER_AVOIDANCE in fertilizer.weather_risk_codes
     assert all(activity.source_ids for activity in result.activities)
+
+
+@pytest.mark.asyncio
+async def test_missing_planting_date_returns_supported_window_not_exact_dates() -> None:
+    engine = DeterministicSeasonCalendarEngine(
+        InMemoryCropDataRepository([crop_bundle("wheat", crop="Wheat")])
+    )
+
+    result = await engine.build(
+        CalendarRequest(
+            crop_id="wheat",
+            season="Rabi",
+            planting_date=None,
+            location="Mithapukur, Rangpur",
+            farm_size=Decimal("2"),
+            farm_size_unit=AreaUnit.ACRE,
+            weather=WeatherObservation(
+                observed_at=datetime(2026, 11, 15, tzinfo=UTC),
+                temperature_c=Decimal("25"),
+                forecast_precipitation_mm=Decimal("5"),
+                max_daily_rain_mm=Decimal("2"),
+                max_wind_kph=Decimal("8"),
+            ),
+        )
+    )
+
+    assert result.planning_basis == "structured_planting_window"
+    assert result.planting_date is None
+    assert result.harvest_date is None
+    assert result.planting_window_start
+    assert result.planting_window_end
+    assert all(activity.scheduled_date is None for activity in result.activities)
+    assert all(activity.timing_window for activity in result.activities)

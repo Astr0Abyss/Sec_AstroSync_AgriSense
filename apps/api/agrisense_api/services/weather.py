@@ -8,6 +8,7 @@ from typing import Any
 
 from agrisense_api.core.config import Settings
 from agrisense_api.providers.open_meteo import OpenMeteoClient
+from agrisense_api.schemas.common import DataOrigin
 from agrisense_api.schemas.weather import (
     CurrentWeather,
     DailyForecast,
@@ -246,6 +247,7 @@ async def get_weather(
         daily=daily,
         retrieved_at=retrieved_at,
         is_stale=compute_is_stale(retrieved_at, settings.weather_stale_hours),
+        data_origin=DataOrigin.LIVE,
         attribution=_ATTRIBUTION,
         provider_meta=WeatherProviderMeta(
             provider="Open-Meteo",

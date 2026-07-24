@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
+from difflib import get_close_matches
 from enum import StrEnum
 from typing import Final, Literal
 
@@ -35,6 +36,54 @@ class TargetSeason(StrEnum):
     KHARIF_2 = "Kharif 2"
 
 
+SOIL_TYPE_CHOICES: Final[tuple[str, ...]] = (
+    "loam",
+    "clay loam",
+    "sandy loam",
+    "silt loam",
+    "clay",
+    "silty clay",
+    "organic",
+    "light clay",
+)
+WATER_AVAILABILITY_CHOICES: Final[tuple[str, ...]] = (
+    "rainfed",
+    "limited",
+    "moderate",
+    "reliable",
+)
+
+
+def _closest_choice(value: str, choices: tuple[str, ...], label: str) -> str:
+    normalized = _NORMALIZED_SEASON.sub(" ", value.casefold()).strip()
+    matches = get_close_matches(normalized, choices, n=1, cutoff=0.72)
+    if matches:
+        return matches[0]
+    formatted = ", ".join(choices[:-1]) + f", or {choices[-1]}"
+    raise ValueError(f"Available {label} values are {formatted}. Please choose one.")
+
+
+def normalize_soil_type(value: str) -> str:
+    return _closest_choice(value, SOIL_TYPE_CHOICES, "soil type")
+
+
+def normalize_water_availability(value: str) -> str:
+    normalized = _NORMALIZED_SEASON.sub(" ", value.casefold()).strip()
+    aliases = {
+        "rain fed": "rainfed",
+        "rain only": "rainfed",
+        "scarce": "limited",
+        "low": "limited",
+        "some": "moderate",
+        "reliable tube well": "reliable",
+        "tube well": "reliable",
+        "irrigation available": "reliable",
+    }
+    if normalized in aliases:
+        return aliases[normalized]
+    return _closest_choice(normalized, WATER_AVAILABILITY_CHOICES, "water availability")
+
+
 def normalize_target_season(value: str | TargetSeason) -> TargetSeason:
     """Map common farmer wording to one structured Bangladesh crop season."""
     if isinstance(value, TargetSeason):
@@ -66,6 +115,18 @@ def normalize_target_season(value: str | TargetSeason) -> TargetSeason:
         or "aus" in normalized
     ):
         return TargetSeason.KHARIF_1
+    fuzzy = get_close_matches(
+        compact,
+        ("rabi", "kharif1", "kharif2"),
+        n=1,
+        cutoff=0.65,
+    )
+    if fuzzy:
+        return {
+            "rabi": TargetSeason.RABI,
+            "kharif1": TargetSeason.KHARIF_1,
+            "kharif2": TargetSeason.KHARIF_2,
+        }[fuzzy[0]]
     raise ValueError("Use one of these target seasons: Rabi, Kharif 1, or Kharif 2.")
 
 

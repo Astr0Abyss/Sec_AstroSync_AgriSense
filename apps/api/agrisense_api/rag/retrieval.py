@@ -23,12 +23,21 @@ def build_retrieval_statement(
     if request.topic is not None:
         statement = statement.where(RagChunk.topic == request.topic)
     if request.status is not None:
-        statement = statement.where(
-            or_(
-                RagChunk.data_status == request.status,
-                RagChunk.validation_status == request.status,
+        if request.status == "validated":
+            statement = statement.where(
+                or_(
+                    RagChunk.data_status == "validated",
+                    RagChunk.validation_status == "accepted_by_project_owner",
+                    RagChunk.validation_status.like("validated%"),
+                )
             )
-        )
+        else:
+            statement = statement.where(
+                or_(
+                    RagChunk.data_status == request.status,
+                    RagChunk.validation_status == request.status,
+                )
+            )
     return statement.order_by(distance).limit(request.top_k)
 
 

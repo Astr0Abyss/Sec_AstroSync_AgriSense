@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 
 from agrisense_api.core.config import Settings
 from agrisense_api.providers.nominatim import NominatimClient, NominatimError
+from agrisense_api.schemas.common import DataOrigin
 from agrisense_api.schemas.location import (
     LocationCandidate,
     LocationProviderMeta,
@@ -89,12 +90,12 @@ class LocationSearchService:
         cache_key = query.casefold()
         cached = self._get_cached(cache_key)
         if cached is not None:
-            return cached.model_copy(update={"cached": True})
+            return cached.model_copy(update={"cached": True, "data_origin": DataOrigin.CACHED})
 
         async with self._request_lock:
             cached = self._get_cached(cache_key)
             if cached is not None:
-                return cached.model_copy(update={"cached": True})
+                return cached.model_copy(update={"cached": True, "data_origin": DataOrigin.CACHED})
 
             raw_items = await self._search_with_retries(query)
             candidates = [
@@ -107,6 +108,7 @@ class LocationSearchService:
                 candidates=candidates,
                 retrieved_at=datetime.now(UTC),
                 cached=False,
+                data_origin=DataOrigin.LIVE,
                 attribution=_ATTRIBUTION,
                 provider_meta=LocationProviderMeta(
                     provider="Nominatim / OpenStreetMap",

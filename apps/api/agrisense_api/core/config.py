@@ -44,9 +44,13 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr | None = None
     openai_base_url: str = "https://api.openai.com/v1"
-    openai_primary_model: str = "gpt-5.6-sol"
+    openai_primary_model: str = "gpt-5.6-luna"
+    openai_fallback_model: str = "gpt-5.6-terra"
     openai_embedding_model: str = "text-embedding-3-large"
     openai_embedding_dimensions: int = Field(default=1536, ge=1, le=3072)
+    gemini_api_key: SecretStr | None = None
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    gemini_intake_model: str = "gemini-3.5-flash"
     rag_ingestion_batch_size: int = Field(default=42, ge=1, le=2048)
     agent_model_timeout_seconds: float = Field(default=15.0, gt=0, le=30)
     agent_total_timeout_seconds: float = Field(default=75.0, gt=0, le=120)
@@ -76,6 +80,7 @@ class Settings(BaseSettings):
         "database_url",
         "database_url_direct",
         "openai_api_key",
+        "gemini_api_key",
         mode="before",
     )
     @classmethod

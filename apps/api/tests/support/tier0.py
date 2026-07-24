@@ -27,6 +27,7 @@ from agrisense_api.engines.schemas import (
 )
 from agrisense_api.rag.schemas import RagRetrievalResult
 from agrisense_api.schemas.agent import ConfirmedLocation
+from agrisense_api.schemas.common import DataOrigin
 from agrisense_api.schemas.intake import FarmerIntake
 from agrisense_api.schemas.location import LocationCandidate
 from agrisense_api.schemas.weather import (
@@ -208,6 +209,7 @@ class Tier0TestServices:
         assert intake.budget is not None
         return await self.ranking.rank(
             CropRankingRequest(
+                location=str(intake.location),
                 season=intake.target_season,
                 soil_type=intake.soil_type,
                 water_availability=WaterAvailability.RELIABLE,
@@ -215,6 +217,7 @@ class Tier0TestServices:
                 farm_size=intake.farm_size.value,
                 farm_size_unit=AreaUnit(intake.farm_size.unit.value),
                 weather=weather,
+                top_k=7,
             )
         )
 
@@ -233,7 +236,8 @@ class Tier0TestServices:
             CalendarRequest(
                 crop_id=crop_id,
                 season=intake.target_season,
-                planting_date=planting_date or date(2026, 11, 15),
+                planting_date=planting_date,
+                location=str(intake.location),
                 farm_size=intake.farm_size.value,
                 farm_size_unit=AreaUnit(intake.farm_size.unit.value),
                 weather=weather,
@@ -253,6 +257,7 @@ class Tier0TestServices:
                 crop_id=crop_id,
                 farm_size=intake.farm_size.value,
                 farm_size_unit=AreaUnit(intake.farm_size.unit.value),
+                budget_bdt=intake.budget,
             )
         )
 
@@ -309,6 +314,7 @@ def weather_result() -> WeatherResult:
         ),
         retrieved_at=datetime.now(UTC),
         is_stale=False,
+        data_origin=DataOrigin.FALLBACK,
         attribution="Weather data by Open-Meteo.com (CC BY 4.0)",
         provider_meta=WeatherProviderMeta(
             provider="Open-Meteo",

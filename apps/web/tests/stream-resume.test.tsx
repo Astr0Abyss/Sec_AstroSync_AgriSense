@@ -211,7 +211,7 @@ describe("Tier 0 browser refresh and resume UI", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: "Choose from the top three crops",
+        name: "Review the complete ranked crop list",
       }),
     ).toBeVisible();
     expect(screen.getAllByRole("button", { name: /Choose / })).toHaveLength(3);
@@ -461,7 +461,8 @@ describe("Tier 0 browser refresh and resume UI", () => {
     render(<IntakeChat />);
 
     expect(await screen.findByText("2 of 6 supplied")).toBeVisible();
-    expect(screen.queryByText("Kharif 1")).toBeNull();
+    expect(screen.getByLabelText("Target season")).toHaveValue("");
+    expect(screen.getByRole("option", { name: "Kharif 1" })).toBeVisible();
   });
 
   it("guides the initial request and constrains the structured target season", async () => {

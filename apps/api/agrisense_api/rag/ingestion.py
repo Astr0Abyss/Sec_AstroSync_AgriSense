@@ -30,20 +30,25 @@ def dry_run_stats(
     *,
     embedding_model: str,
     embedding_dimensions: int,
+    vector_only: bool = False,
 ) -> RagIngestionStats:
-    structured = {
-        table.spec.table_name: TableIngestionStats(
-            input_rows=len(table.rows),
-            created=len(table.rows),
-        )
-        for table in bundle.tables
-    }
+    structured = (
+        {}
+        if vector_only
+        else {
+            table.spec.table_name: TableIngestionStats(
+                input_rows=len(table.rows),
+                created=len(table.rows),
+            )
+            for table in bundle.tables
+        }
+    )
     document_count = len({chunk.source for chunk in bundle.rag_chunks})
     return RagIngestionStats(
         dry_run=True,
         structured=structured,
-        structured_core_records=bundle.structured_core_records,
-        structured_total_records=bundle.structured_total_records,
+        structured_core_records=0 if vector_only else bundle.structured_core_records,
+        structured_total_records=0 if vector_only else bundle.structured_total_records,
         documents=TableIngestionStats(input_rows=document_count, created=document_count),
         chunks=TableIngestionStats(
             input_rows=len(bundle.rag_chunks),
@@ -96,10 +101,25 @@ async def _sync_structured_table(
     return stats
 
 
-def _document_values(chunk: Any) -> dict[str, Any]:
+def _resolved_sources(
+    source_expression: str,
+    source_references: dict[str, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    return [
+        source_references[source_id]
+        for source_id in split_source_ids(source_expression)
+        if source_id in source_references
+    ]
+
+
+def _document_values(
+    chunk: Any,
+    source_references: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
     source_ids = split_source_ids(chunk.source)
     metadata = {
         "source_ids": source_ids,
+        "resolved_sources": _resolved_sources(chunk.source, source_references),
         "source_location": chunk.source_location,
         "data_status": chunk.data_status,
         "validation_status": chunk.validation_status,
@@ -136,7 +156,7 @@ async def _sync_documents(
     stats = TableIngestionStats(input_rows=len(grouped))
 
     for source_id, chunk in grouped.items():
-        values = _document_values(chunk)
+        values = _document_values(chunk, bundle.source_references)
         document = existing.get(source_id)
         if document is None:
             document = RagDocument(id=uuid4(), **values)
@@ -153,7 +173,10 @@ async def _sync_documents(
     return stats, existing
 
 
-def _chunk_metadata(chunk: Any) -> dict[str, Any]:
+def _chunk_metadata(
+    chunk: Any,
+    source_references: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
     return {
         "chunk_id": chunk.chunk_id,
         "crop_id": chunk.crop_id,
@@ -162,6 +185,7 @@ def _chunk_metadata(chunk: Any) -> dict[str, Any]:
         "season": chunk.season,
         "keywords": chunk.keywords,
         "source_ids": split_source_ids(chunk.source),
+        "resolved_sources": _resolved_sources(chunk.source, source_references),
         "source_title": chunk.source_title,
         "organization": chunk.organization,
         "source_url": chunk.source_url,
@@ -208,14 +232,14 @@ async def _sync_chunks(
             raise IngestionConflictError("A different chunk_id already owns the same content hash")
 
     grouped_indices: dict[str, int] = defaultdict(int)
-    pending: list[tuple[Any, RagChunk | None, dict[str, Any]]] = []
+    pending_embeddings: list[tuple[Any, RagChunk | None, dict[str, Any]]] = []
     stats = TableIngestionStats(input_rows=len(bundle.rag_chunks))
     for chunk in sorted(bundle.rag_chunks, key=lambda item: (item.source, item.chunk_id)):
         document = documents[chunk.source]
         chunk_index = grouped_indices[chunk.source]
         grouped_indices[chunk.source] += 1
         content_hash = incoming_hashes[chunk.chunk_id]
-        metadata = _chunk_metadata(chunk)
+        metadata = _chunk_metadata(chunk, bundle.source_references)
         values: dict[str, Any] = {
             "document_id": document.id,
             "chunk_index": chunk_index,
@@ -245,11 +269,15 @@ async def _sync_chunks(
             if unchanged_metadata:
                 stats.unchanged += 1
                 continue
-        pending.append((chunk, model, values))
+            for key, value in values.items():
+                setattr(model, key, value)
+            stats.updated += 1
+            continue
+        pending_embeddings.append((chunk, model, values))
 
     embeddings_generated = 0
-    for offset in range(0, len(pending), batch_size):
-        batch = pending[offset : offset + batch_size]
+    for offset in range(0, len(pending_embeddings), batch_size):
+        batch = pending_embeddings[offset : offset + batch_size]
         embeddings = await embedding_provider.embed([item[0].content for item in batch])
         embeddings_generated += len(embeddings)
         for (_, model, values), embedding in zip(batch, embeddings, strict=True):
@@ -264,6 +292,41 @@ async def _sync_chunks(
                     setattr(model, key, value)
                 stats.updated += 1
     return stats, embeddings_generated
+
+
+async def ingest_vectors(
+    session: AsyncSession,
+    bundle: HandoffBundle,
+    embedding_provider: EmbeddingProvider,
+    *,
+    batch_size: int = 42,
+) -> RagIngestionStats:
+    """Synchronize only RAG documents/chunks and embed only content that needs it."""
+    try:
+        document_stats, documents = await _sync_documents(session, bundle)
+        chunk_stats, embeddings_generated = await _sync_chunks(
+            session,
+            bundle,
+            documents,
+            embedding_provider,
+            batch_size=batch_size,
+        )
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        raise
+
+    return RagIngestionStats(
+        dry_run=False,
+        structured={},
+        structured_core_records=0,
+        structured_total_records=0,
+        documents=document_stats,
+        chunks=chunk_stats,
+        embeddings_generated=embeddings_generated,
+        embedding_model=embedding_provider.model,
+        embedding_dimensions=embedding_provider.dimensions,
+    )
 
 
 async def ingest_bundle(

@@ -6,7 +6,7 @@ from datetime import datetime
 
 from pydantic import Field
 
-from agrisense_api.schemas.common import APIModel
+from agrisense_api.schemas.common import APIModel, DataOrigin
 
 
 class LocationSearchInput(APIModel):
@@ -33,5 +33,6 @@ class LocationSearchResult(APIModel):
     candidates: list[LocationCandidate] = Field(default_factory=list)
     retrieved_at: datetime
     cached: bool
+    data_origin: DataOrigin = DataOrigin.LIVE
     attribution: str
     provider_meta: LocationProviderMeta

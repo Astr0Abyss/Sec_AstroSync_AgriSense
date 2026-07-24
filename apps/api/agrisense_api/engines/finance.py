@@ -1,27 +1,19 @@
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.interfaces import CropDataRepository
 from agrisense_api.engines.records import CropBundle
 from agrisense_api.engines.schemas import (
+    BudgetStatus,
     FinanceRequest,
     FinancialLineItem,
     FinancialProjectionResult,
 )
 from agrisense_api.engines.units import normalize_area_to_acres
 
-MONEY = Decimal("0.01")
-QUANTITY = Decimal("0.0001")
-
-
-def _money(value: Decimal) -> Decimal:
-    return value.quantize(MONEY, rounding=ROUND_HALF_UP)
-
-
-def _quantity(value: Decimal) -> Decimal:
-    return value.quantize(QUANTITY, rounding=ROUND_HALF_UP)
+MONEY_TOLERANCE = Decimal("0.01")
 
 
 def _require(
@@ -127,29 +119,46 @@ def calculate_finance(
         crop_id=crop.crop_id,
         field="current_total_production_cost",
     )
-    if abs(total_row_value - total_cost_per_acre) > MONEY:
+    if abs(total_row_value - total_cost_per_acre) > MONEY_TOLERANCE:
         raise DeterministicEngineError(
             code=EngineErrorCode.INVALID_INPUT,
             message="Structured total-cost records disagree.",
             details={"crop_id": crop.crop_id},
         )
 
-    total_cost = total_cost_per_acre * area_acres
+    full_cost = total_cost_per_acre * area_acres
     production = yield_per_acre * area_acres
     revenue = production * selling_price
-    net_profit = revenue - total_cost
-    roi = (net_profit / total_cost) * Decimal("100")
-    break_even_price = total_cost / production
-    break_even_yield_total = total_cost / selling_price
+    net_profit = revenue - full_cost
+    roi = (net_profit / full_cost) * Decimal("100")
+    break_even_price = full_cost / production
+    break_even_yield_total = full_cost / selling_price
     break_even_yield_per_acre = break_even_yield_total / area_acres
+    budget_gap = (
+        max(Decimal("0"), full_cost - request.budget_bdt)
+        if request.budget_bdt is not None
+        else None
+    )
+    affordable_area = (
+        min(area_acres, request.budget_bdt / total_cost_per_acre)
+        if request.budget_bdt is not None
+        else None
+    )
+    budget_status = (
+        BudgetStatus.WITHIN_BUDGET
+        if request.budget_bdt is not None and full_cost <= request.budget_bdt
+        else BudgetStatus.OVER_BUDGET
+        if request.budget_bdt is not None
+        else None
+    )
 
     line_items = [
         FinancialLineItem(
             record_id=total_row.record_id,
             category=total_row.category,
             item_name=total_row.item_name,
-            amount_bdt_per_acre=_money(total_row_value),
-            amount_bdt=_money(total_row_value * area_acres),
+            amount_bdt_per_acre=total_row_value,
+            amount_bdt=total_row_value * area_acres,
             included_in_total=True,
             source_ids=list(total_row.source_ids),
         )
@@ -169,8 +178,8 @@ def calculate_finance(
                 record_id=row.record_id,
                 category=row.category,
                 item_name=row.item_name,
-                amount_bdt_per_acre=_money(value),
-                amount_bdt=_money(value * area_acres),
+                amount_bdt_per_acre=value,
+                amount_bdt=value * area_acres,
                 included_in_total=False,
                 source_ids=list(row.source_ids),
             )
@@ -187,19 +196,24 @@ def calculate_finance(
     return FinancialProjectionResult(
         crop_id=crop.crop_id,
         crop=crop.crop,
-        normalized_area_acres=_quantity(area_acres),
+        normalized_area_acres=area_acres,
         line_items=line_items,
-        subtotal_bdt=_money(total_cost),
-        total_cost_bdt=_money(total_cost),
-        expected_yield_kg_per_acre=_quantity(yield_per_acre),
-        expected_production_kg=_quantity(production),
-        selling_price_bdt_per_kg=_money(selling_price),
-        revenue_bdt=_money(revenue),
-        net_profit_bdt=_money(net_profit),
-        roi_percent=roi.quantize(MONEY, rounding=ROUND_HALF_UP),
-        break_even_price_bdt_per_kg=_money(break_even_price),
-        break_even_yield_total_kg=_quantity(break_even_yield_total),
-        break_even_yield_kg_per_acre=_quantity(break_even_yield_per_acre),
+        subtotal_bdt=full_cost,
+        total_cost_bdt=full_cost,
+        expected_yield_kg_per_acre=yield_per_acre,
+        expected_production_kg=production,
+        selling_price_bdt_per_kg=selling_price,
+        revenue_bdt=revenue,
+        net_profit_bdt=net_profit,
+        roi_percent=roi,
+        break_even_price_bdt_per_kg=break_even_price,
+        break_even_yield_total_kg=break_even_yield_total,
+        break_even_yield_kg_per_acre=break_even_yield_per_acre,
+        cost_per_acre_bdt=total_cost_per_acre,
+        farmer_budget_bdt=request.budget_bdt,
+        budget_status=budget_status,
+        budget_gap_bdt=budget_gap,
+        affordable_area_acres=affordable_area,
         source_ids=source_ids,
         assumptions=[
             "The current complete production-cost baseline is the additive total.",

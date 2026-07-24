@@ -46,6 +46,7 @@ async def test_neon_development_repository_supports_all_deterministic_engines() 
             crops = await repository.list_active_crops()
             ranking = await DeterministicCropRankingEngine(repository).rank(
                 CropRankingRequest(
+                    location="Mithapukur, Rangpur",
                     season="Rabi",
                     soil_type="loam",
                     water_availability=WaterAvailability.RELIABLE,
@@ -68,6 +69,7 @@ async def test_neon_development_repository_supports_all_deterministic_engines() 
                     crop_id="wheat",
                     season="Rabi",
                     planting_date=date(2026, 11, 15),
+                    location="Mithapukur, Rangpur",
                     farm_size=Decimal("1"),
                     farm_size_unit=AreaUnit.ACRE,
                     weather=weather,

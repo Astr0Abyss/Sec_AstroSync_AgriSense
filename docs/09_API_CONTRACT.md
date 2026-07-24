@@ -16,11 +16,12 @@ Checks database connectivity, model configuration presence, and graph/checkpoint
 
 ### `POST /api/v1/conversations`
 
-Implemented. Creates an anonymous user, farm, blank farm profile, and active
-conversation. It performs no authentication or external side effect. Anonymous
-profile/message records support only this conversation; reusable
-`memory_facts` and summaries are not written without a signed-in account
-subject.
+Implemented. Without a bearer session it creates an anonymous user, farm,
+blank farm profile, and active conversation. With a valid account session it
+creates the conversation against that account's existing farm so the context
+loader can reuse the six confirmed profile fields. Anonymous profile/message
+records support only their conversation; reusable `memory_facts` and summaries
+remain account-gated.
 
 Response:
 
@@ -182,13 +183,42 @@ contain Asia/Dhaka current, hourly, and daily Open-Meteo values with raw units,
 with a numeric `rain_sum` includes deterministic `agricultural_advice`.
 Provider failures use a sanitized HTTP 503 error envelope.
 
-## Farm profile
+## Account and farm profile
+
+### `POST /api/v1/auth/signup`
+
+Creates a Robi (`018`) or Airtel (`016`) farmer account, one farm profile, and
+a revocable opaque session. The request requires display name, phone, password,
+location, farm size/value, soil choice, water choice, budget, and target
+season. Passwords and session tokens are never stored in plaintext.
+
+### `POST /api/v1/auth/signin`
+
+Accepts the Robi/Airtel number and password and returns an opaque bearer
+session plus the saved profile.
+
+### `POST /api/v1/auth/signout`
+
+Revokes the current bearer session.
+
+### `GET /api/v1/auth/me`
+
+### `GET /api/v1/profile`
+
+Returns the signed-in owner's account and confirmed farm profile.
+
+### `PUT /api/v1/profile`
+
+Replaces the six confirmed farm fields and display preferences. Categorical
+values are restricted to the published schema; close spelling mistakes are
+canonicalized and unsupported values return validation errors.
 
 ### `GET /api/v1/farms/{farm_id}`
 
 ### `PATCH /api/v1/farms/{farm_id}`
 
-Allows explicit correction of profile fields. Corrections are recorded in history.
+Deferred compatibility routes; the implemented owner-scoped profile boundary
+is `/api/v1/profile`.
 
 ## Crop recommendations
 

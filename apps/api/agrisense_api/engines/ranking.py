@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.finance import calculate_finance
 from agrisense_api.engines.interfaces import CropDataRepository
 from agrisense_api.engines.records import CropBundle, RequirementRecord
 from agrisense_api.engines.schemas import (
+    BudgetStatus,
     CropRankingRequest,
     CropRankingResponse,
     CropScoreBreakdown,
@@ -19,21 +20,13 @@ from agrisense_api.engines.schemas import (
 from agrisense_api.engines.weather_risk import DeterministicWeatherRiskEngine
 from agrisense_api.schemas.intake import season_matches
 
-SCORE = Decimal("0.01")
-
 
 def _score(value: Decimal) -> Decimal:
-    return max(Decimal("0"), min(Decimal("100"), value)).quantize(
-        SCORE,
-        rounding=ROUND_HALF_UP,
-    )
+    return max(Decimal("0"), min(Decimal("100"), value))
 
 
 def _component(value: Decimal, maximum: Decimal) -> Decimal:
-    return max(Decimal("0"), min(maximum, value)).quantize(
-        SCORE,
-        rounding=ROUND_HALF_UP,
-    )
+    return max(Decimal("0"), min(maximum, value))
 
 
 def _required_requirement(
@@ -153,7 +146,13 @@ class DeterministicCropRankingEngine:
                 },
             )
 
-        candidates.sort(key=lambda item: (-item.suitability_score, item.crop_id))
+        candidates.sort(
+            key=lambda item: (
+                item.budget_status is BudgetStatus.OVER_BUDGET,
+                -item.suitability_score,
+                item.crop_id,
+            )
+        )
         selected = candidates[: request.top_k]
         ranked = [item.model_copy(update={"rank": rank}) for rank, item in enumerate(selected, 1)]
         return CropRankingResponse(
@@ -184,6 +183,7 @@ class DeterministicCropRankingEngine:
                 crop_id=crop.crop_id,
                 farm_size=request.farm_size,
                 farm_size_unit=request.farm_size_unit,
+                budget_bdt=request.budget_bdt,
             ),
         )
         water_requirement = _required_requirement(crop, "total_seasonal_water")
@@ -206,8 +206,9 @@ class DeterministicCropRankingEngine:
                 details={"crop_id": crop.crop_id},
             )
 
-        season_score = Decimal("25")
+        season_score = Decimal("20")
         soil_score = Decimal("5")
+        location_score = Decimal("10")
         water_score = _water_score(
             request.water_availability,
             water_requirement.value,
@@ -235,9 +236,10 @@ class DeterministicCropRankingEngine:
         profitability_score = _profitability_score(finance.roi_percent)
 
         breakdown = CropScoreBreakdown(
-            season=_component(season_score, Decimal("25")),
+            season=_component(season_score, Decimal("20")),
             soil=_component(soil_score, Decimal("10")),
-            water=_component(water_score, Decimal("20")),
+            water=_component(water_score, Decimal("15")),
+            location=_component(location_score, Decimal("10")),
             budget=_component(budget_score, Decimal("20")),
             weather=_component(weather_score, Decimal("15")),
             profitability=_component(profitability_score, Decimal("10")),
@@ -247,6 +249,7 @@ class DeterministicCropRankingEngine:
                 breakdown.season,
                 breakdown.soil,
                 breakdown.water,
+                breakdown.location,
                 breakdown.budget,
                 breakdown.weather,
                 breakdown.profitability,
@@ -282,6 +285,11 @@ class DeterministicCropRankingEngine:
         assumptions = [
             "Season, water, budget, weather, and profitability use fixed policy weights.",
             (
+                f"Location '{request.location}' is confirmed and required for weather grounding; "
+                "the current structured crop records do not provide district-specific score "
+                "differences, so eligible crops receive the same location component."
+            ),
+            (
                 f"Soil input '{request.soil_type}' was confirmed, but the structured dataset "
                 "has no crop-specific soil compatibility records; every crop receives the same "
                 "neutral soil score."
@@ -289,6 +297,21 @@ class DeterministicCropRankingEngine:
             "Live forecast rain informs near-term risk but is not extrapolated to seasonal supply.",
             *weather_assumptions,
         ]
+        if finance.budget_status is BudgetStatus.OVER_BUDGET:
+            assumptions.append(
+                "This crop exceeds the confirmed full-farm budget and is shown only for "
+                "comparison; choose a within-budget crop or reduce the cultivated area."
+            )
+        if (
+            finance.budget_status is None
+            or finance.budget_gap_bdt is None
+            or finance.affordable_area_acres is None
+        ):
+            raise DeterministicEngineError(
+                code=EngineErrorCode.MISSING_DATA,
+                message="Budget affordability could not be calculated.",
+                details={"crop_id": crop.crop_id},
+            )
         return RankedCrop(
             rank=1,
             crop_id=crop.crop_id,
@@ -301,6 +324,10 @@ class DeterministicCropRankingEngine:
             estimated_cost_bdt=finance.total_cost_bdt,
             estimated_profit_bdt=finance.net_profit_bdt,
             expected_yield_kg=finance.expected_production_kg,
+            cost_per_acre_bdt=finance.cost_per_acre_bdt,
+            budget_status=finance.budget_status,
+            budget_gap_bdt=finance.budget_gap_bdt,
+            affordable_area_acres=finance.affordable_area_acres,
             assumptions=assumptions,
             source_ids=source_ids,
         )

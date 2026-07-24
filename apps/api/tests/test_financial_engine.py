@@ -56,10 +56,75 @@ async def test_hectare_normalizes_to_one_acre() -> None:
 
 
 @pytest.mark.asyncio
+async def test_budget_gap_and_affordable_area_use_confirmed_budget() -> None:
+    engine = DeterministicFinancialEngine(
+        InMemoryCropDataRepository([crop_bundle("wheat", cost_per_acre="1000")])
+    )
+
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("2"),
+            farm_size_unit=AreaUnit.ACRE,
+            budget_bdt=Decimal("1500"),
+        )
+    )
+
+    assert result.budget_status == "OVER_BUDGET"
+    assert result.budget_gap_bdt == Decimal("500.00")
+    assert result.affordable_area_acres == Decimal("1.5000")
+
+
+@pytest.mark.asyncio
+async def test_within_budget_gap_is_zero_and_affordable_area_is_capped_to_farm() -> None:
+    engine = DeterministicFinancialEngine(
+        InMemoryCropDataRepository([crop_bundle("wheat", cost_per_acre="1000")])
+    )
+
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("2"),
+            farm_size_unit=AreaUnit.ACRE,
+            budget_bdt=Decimal("5000"),
+        )
+    )
+
+    assert result.total_cost_bdt == Decimal("2000")
+    assert result.budget_status == "WITHIN_BUDGET"
+    assert result.budget_gap_bdt == Decimal("0")
+    assert result.affordable_area_acres == Decimal("2")
+
+
+@pytest.mark.asyncio
+async def test_backend_preserves_decimal_precision_without_display_rounding() -> None:
+    engine = DeterministicFinancialEngine(
+        InMemoryCropDataRepository([crop_bundle("wheat", cost_per_acre="1234.56789")])
+    )
+
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("0.3333"),
+            farm_size_unit=AreaUnit.ACRE,
+            budget_bdt=Decimal("1000"),
+        )
+    )
+
+    assert result.total_cost_bdt == Decimal("1234.56789") * Decimal("0.3333")
+    assert result.cost_per_acre_bdt == Decimal("1234.56789")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("farm_size", "unit", "expected_acres", "expected_cost"),
     [
-        (Decimal("1"), AreaUnit.BIGHA, Decimal("0.3306"), Decimal("330.58")),
+        (
+            Decimal("1"),
+            AreaUnit.BIGHA,
+            Decimal("0.3305785124"),
+            Decimal("330.5785124000"),
+        ),
         (Decimal("100"), AreaUnit.DECIMAL, Decimal("1.0000"), Decimal("1000.00")),
     ],
 )

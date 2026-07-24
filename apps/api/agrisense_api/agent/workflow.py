@@ -29,6 +29,7 @@ from agrisense_api.agent.services import (
 from agrisense_api.agent.state import AgriSenseState
 from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.schemas import (
+    BudgetStatus,
     CalendarResult,
     CropRankingResponse,
     FinancialProjectionResult,
@@ -42,11 +43,16 @@ from agrisense_api.schemas.agent import (
     ProgressEvent,
     ProgressEventType,
 )
+from agrisense_api.schemas.common import DataOrigin
 from agrisense_api.schemas.intake import (
     REQUIRED_INTAKE_FIELDS,
     FarmerIntake,
     RequiredIntakeField,
+    normalize_soil_type,
+    normalize_target_season,
+    normalize_water_availability,
 )
+from agrisense_api.schemas.location import LocationSearchResult
 from agrisense_api.tracing.repository import TraceRepository
 
 EventSink = Callable[[ProgressEvent], Awaitable[None]]
@@ -107,7 +113,6 @@ class Tier0Workflow:
             len(existing_steps) * _EVENT_SEQUENCE_BLOCK_SIZE,
         )
         thread_id = str(run.conversation_id)
-        await self._repository.update_run(self._run_id, status=AgentRunStatus.RUNNING)
         await self._emit(
             ProgressEventType.RUN_STARTED,
             name="agrisense_tier0",
@@ -123,31 +128,25 @@ class Tier0Workflow:
 
         try:
             async with asyncio.timeout(self._total_timeout_seconds):
-                raw_result = await self._graph.ainvoke(graph_input, config=config)
+                # Persist one durable checkpoint when this bounded graph invocation
+                # exits or interrupts. Sync-per-node checkpointing adds several
+                # cross-region Neon round trips without improving resume safety.
+                raw_result = await self._graph.ainvoke(
+                    graph_input,
+                    config=config,
+                    durability="exit",
+                )
+            await self._repository.flush_steps()
             result = cast(AgriSenseState, raw_result)
-            snapshot = await self._graph.aget_state(config)
-            if snapshot.next:
-                pending = result.get("pending_input") or {}
-                await self._context_repository.persist_waiting(result)
-                await self._repository.update_run(
-                    self._run_id,
-                    status=AgentRunStatus.WAITING_FOR_INPUT,
-                    safe_output=pending,
-                )
-                await self._emit(
-                    ProgressEventType.INPUT_REQUIRED,
-                    name=str(pending.get("type", "farmer_input")),
-                    status=AgentRunStatus.WAITING_FOR_INPUT.value,
-                    payload=pending,
-                )
-                await self._persist_event_cursor()
-                return result
-
             final_response = result.get("final_response", {})
             if result.get("missing_fields"):
                 await self._repository.update_run(
                     self._run_id,
                     status=AgentRunStatus.WAITING_FOR_INPUT,
+                    safe_input={
+                        **run.safe_input,
+                        "_event_cursor": self._event_sequence + 1,
+                    },
                     safe_output=final_response,
                 )
                 await self._emit(
@@ -156,7 +155,27 @@ class Tier0Workflow:
                     status=AgentRunStatus.WAITING_FOR_INPUT.value,
                     payload=final_response,
                 )
-                await self._persist_event_cursor()
+                return result
+
+            snapshot = await self._graph.aget_state(config)
+            if snapshot.next:
+                pending = result.get("pending_input") or {}
+                await self._context_repository.persist_waiting(result)
+                await self._repository.update_run(
+                    self._run_id,
+                    status=AgentRunStatus.WAITING_FOR_INPUT,
+                    safe_input={
+                        **run.safe_input,
+                        "_event_cursor": self._event_sequence + 1,
+                    },
+                    safe_output=pending,
+                )
+                await self._emit(
+                    ProgressEventType.INPUT_REQUIRED,
+                    name=str(pending.get("type", "farmer_input")),
+                    status=AgentRunStatus.WAITING_FOR_INPUT.value,
+                    payload=pending,
+                )
                 return result
 
             model_calls = result.get("model_calls", [])
@@ -164,6 +183,10 @@ class Tier0Workflow:
             await self._repository.update_run(
                 self._run_id,
                 status=AgentRunStatus.COMPLETED,
+                safe_input={
+                    **run.safe_input,
+                    "_event_cursor": self._event_sequence + 2,
+                },
                 safe_output=final_response,
                 provider=_optional_text(latest_call.get("provider")),
                 model_name=_optional_text(latest_call.get("model")),
@@ -184,7 +207,6 @@ class Tier0Workflow:
                 status=AgentRunStatus.COMPLETED.value,
                 payload=final_response,
             )
-            await self._persist_event_cursor()
             return result
         except (
             AgentServiceError,
@@ -192,8 +214,10 @@ class Tier0Workflow:
             DeterministicEngineError,
             TimeoutError,
         ) as exc:
+            await self._repository.flush_steps()
             return await self._fail(initial_state or {}, exc)
         except Exception:
+            await self._repository.flush_steps()
             return await self._fail(
                 initial_state or {},
                 AgentServiceError(
@@ -307,6 +331,17 @@ class Tier0Workflow:
                     "intake": current.model_dump(mode="json"),
                     "intake_warning": None,
                 }
+            constrained = _merge_constrained_reply(
+                current,
+                reply_to_field,
+                state.get("message", ""),
+            )
+            if constrained is not None:
+                intake, warning = constrained
+                return {
+                    "intake": intake.model_dump(mode="json"),
+                    "intake_warning": warning,
+                }
             prompt = _intake_prompt(
                 state.get("message", ""),
                 current,
@@ -323,7 +358,7 @@ class Tier0Workflow:
                 return {
                     "intake": current.model_dump(mode="json"),
                     "intake_warning": (
-                        "I could not safely read that answer with OpenAI. "
+                        "I could not safely read that answer with Gemini. "
                         "Please use the example format below."
                     ),
                 }
@@ -374,6 +409,15 @@ class Tier0Workflow:
                     "collected_intake": FarmerIntake.model_validate(
                         state.get("intake", {})
                     ).model_dump(mode="json", exclude_none=True),
+                    "data_origins": {
+                        "intake": (
+                            DataOrigin.UNAVAILABLE.value
+                            if warning
+                            else DataOrigin.LIVE.value
+                            if state.get("model_calls")
+                            else DataOrigin.ESTIMATED.value
+                        )
+                    },
                 },
             }
 
@@ -402,11 +446,17 @@ class Tier0Workflow:
         intake = FarmerIntake.model_validate(state["intake"])
 
         async def operation() -> NodeResult:
-            candidates = await self._call_tool(
+            search_result = await self._call_tool(
                 "geocode",
                 {"location": intake.location},
                 lambda: self._services.search_locations(cast(str, intake.location)),
             )
+            if isinstance(search_result, LocationSearchResult):
+                candidates = search_result.candidates
+                location_origin = search_result.data_origin
+            else:
+                candidates = search_result
+                location_origin = DataOrigin.ESTIMATED
             candidate_dicts = [item.model_dump(mode="json") for item in candidates]
             if not candidate_dicts:
                 corrected = intake.model_copy(update={"location": None})
@@ -424,6 +474,11 @@ class Tier0Workflow:
                         "missing_fields": ["location"],
                         "requested_field": "location",
                         "collected_intake": corrected.model_dump(mode="json", exclude_none=True),
+                        "data_origins": {"location": DataOrigin.UNAVAILABLE.value},
+                    },
+                    "data_origins": {
+                        **state.get("data_origins", {}),
+                        "location": DataOrigin.UNAVAILABLE.value,
                     },
                 }
             if len(candidate_dicts) == 1:
@@ -440,6 +495,10 @@ class Tier0Workflow:
                     "location_candidates": candidate_dicts,
                     "pending_input": None,
                     "current_stage": "location_confirmed",
+                    "data_origins": {
+                        **state.get("data_origins", {}),
+                        "location": location_origin.value,
+                    },
                 }
             return {
                 "location_candidates": candidate_dicts,
@@ -448,8 +507,13 @@ class Tier0Workflow:
                     "message": "Please confirm which farm location is correct.",
                     "candidates": candidate_dicts,
                     "collected_intake": intake.model_dump(mode="json", exclude_none=True),
+                    "data_origins": {"location": location_origin.value},
                 },
                 "current_stage": "waiting_for_location_confirmation",
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "location": location_origin.value,
+                },
             }
 
         return await self._run_node(
@@ -514,6 +578,10 @@ class Tier0Workflow:
                 "weather_result": result.model_dump(mode="json"),
                 "weather_observation": observation.model_dump(mode="json"),
                 "current_stage": "weather_fetched",
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "weather": result.data_origin.value,
+                },
             }
 
         return await self._run_node(
@@ -555,6 +623,10 @@ class Tier0Workflow:
                 "rag_evidence": [item.model_dump(mode="json") for item in evidence],
                 "rag_confident": confident,
                 "current_stage": "rag_retrieved",
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "rag": (DataOrigin.CACHED.value if evidence else DataOrigin.UNAVAILABLE.value),
+                },
             }
 
         return await self._run_node(
@@ -615,6 +687,10 @@ class Tier0Workflow:
             return {
                 "crop_ranking_result": result.model_dump(mode="json"),
                 "current_stage": "crops_ranked",
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "ranking": DataOrigin.ESTIMATED.value,
+                },
             }
 
         return await self._run_node(
@@ -644,6 +720,7 @@ class Tier0Workflow:
                         "organization": item.organization,
                         "source_url": item.source_url,
                         "similarity_score": item.similarity_score,
+                        "data_origin": item.data_origin.value,
                     }
                     for item in evidence
                 ],
@@ -655,6 +732,7 @@ class Tier0Workflow:
                 "collected_intake": FarmerIntake.model_validate(state.get("intake", {})).model_dump(
                     mode="json", exclude_none=True
                 ),
+                "data_origins": state.get("data_origins", {}),
             }
             await self._emit(
                 ProgressEventType.CROP_SELECTION_REQUIRED,
@@ -677,11 +755,15 @@ class Tier0Workflow:
         value = interrupt(state["pending_input"])
         crop_id = value.get("crop_id") if isinstance(value, dict) else None
         ranking = CropRankingResponse.model_validate(state["crop_ranking_result"])
-        eligible = {crop.crop_id for crop in ranking.ranked_crops}
+        eligible = {
+            crop.crop_id
+            for crop in ranking.ranked_crops
+            if crop.budget_status is BudgetStatus.WITHIN_BUDGET
+        }
         if crop_id not in eligible:
             raise AgentServiceError(
                 "invalid_crop_selection",
-                "The selected crop is not one of the ranked candidates.",
+                "Select a ranked crop that is within the confirmed budget.",
             )
         return {
             "selected_crop_id": str(crop_id),
@@ -750,13 +832,24 @@ class Tier0Workflow:
                 payload={
                     "crop_id": result.crop_id,
                     "activity_count": len(result.activities),
-                    "planting_date": result.planting_date.isoformat(),
-                    "harvest_date": result.harvest_date.isoformat(),
+                    "planting_date": (
+                        result.planting_date.isoformat()
+                        if result.planting_date is not None
+                        else None
+                    ),
+                    "harvest_date": (
+                        result.harvest_date.isoformat() if result.harvest_date is not None else None
+                    ),
+                    "planning_basis": result.planning_basis,
                 },
             )
             return {
                 "calendar_result": result.model_dump(mode="json"),
                 "current_stage": "season_plan_created",
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "calendar": DataOrigin.ESTIMATED.value,
+                },
             }
 
         return await self._run_node(
@@ -791,6 +884,10 @@ class Tier0Workflow:
             return {
                 "finance_result": result.model_dump(mode="json"),
                 "current_stage": "finance_calculated",
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "finance": DataOrigin.ESTIMATED.value,
+                },
             }
 
         return await self._run_node(
@@ -846,6 +943,7 @@ class Tier0Workflow:
                     "organization": item.organization,
                     "source_url": item.source_url,
                     "similarity_score": item.similarity_score,
+                    "data_origin": item.data_origin.value,
                 }
                 for item in evidence
             ]
@@ -870,6 +968,11 @@ class Tier0Workflow:
             calls = [*state.get("model_calls", [])]
             if metadata is not None:
                 calls.append(metadata.safe_dict())
+            explanation_origin = (
+                DataOrigin.FALLBACK
+                if metadata is None or metadata.fallback_reason is not None
+                else DataOrigin.LIVE
+            )
             final_response = {
                 "message": explanation.message,
                 "highlights": explanation.highlights,
@@ -884,6 +987,10 @@ class Tier0Workflow:
                 "collected_intake": FarmerIntake.model_validate(state.get("intake", {})).model_dump(
                     mode="json", exclude_none=True
                 ),
+                "data_origins": {
+                    **state.get("data_origins", {}),
+                    "explanation": explanation_origin.value,
+                },
             }
             await self._emit(
                 ProgressEventType.FINAL_RESPONSE_CREATED,
@@ -1093,6 +1200,14 @@ class Tier0Workflow:
         await self._repository.update_run(
             self._run_id,
             status=AgentRunStatus.FAILED,
+            safe_input=(
+                {
+                    **run.safe_input,
+                    "_event_cursor": self._event_sequence + 2,
+                }
+                if run is not None
+                else None
+            ),
             safe_output=safe_output,
             error_code=code_value,
             error_message=str(message),
@@ -1109,7 +1224,6 @@ class Tier0Workflow:
             status=AgentRunStatus.FAILED.value,
             payload=safe_output,
         )
-        await self._persist_event_cursor()
         return {**state, "errors": [safe_output], "final_response": safe_output}
 
     async def _emit_location_confirmed(self, location: dict[str, Any]) -> None:
@@ -1150,19 +1264,6 @@ class Tier0Workflow:
         )
         self._event_sequence += 1
         await self._emit_sink(progress)
-
-    async def _persist_event_cursor(self) -> None:
-        run = await self._repository.get_run(self._run_id)
-        if run is None:
-            return
-        await self._repository.update_safe_input(
-            self._run_id,
-            safe_input={
-                **run.safe_input,
-                "_event_cursor": self._event_sequence,
-            },
-        )
-
 
 async def stream_workflow(
     *,
@@ -1262,6 +1363,28 @@ def _reply_to_field(value: object) -> RequiredIntakeField | None:
     )
 
 
+def _merge_constrained_reply(
+    current: FarmerIntake,
+    reply_to_field: RequiredIntakeField | None,
+    message: str,
+) -> tuple[FarmerIntake, str | None] | None:
+    """Validate categorical replies deterministically and repeat invalid choices."""
+    normalizers = {
+        "soil_type": normalize_soil_type,
+        "water_availability": normalize_water_availability,
+        "target_season": normalize_target_season,
+    }
+    if reply_to_field not in normalizers:
+        return None
+    try:
+        normalized = normalizers[reply_to_field](message)
+    except ValueError as exc:
+        return current, str(exc)
+    values = current.model_dump()
+    values[reply_to_field] = normalized
+    return FarmerIntake.model_validate(values), None
+
+
 def _intake_prompt(
     message: str,
     current: FarmerIntake,
@@ -1301,16 +1424,23 @@ def _deterministic_fallback_explanation(
     weather = WeatherObservation.model_validate(state["weather_observation"])
     return FinalExplanation(
         message=(
-            f"{calendar.crop} is selected for a plan from "
-            f"{calendar.planting_date.isoformat()} to {calendar.harvest_date.isoformat()}. "
-            f"The live forecast used {weather.temperature_c} °C and "
+            f"{calendar.crop} is selected using the supported planting window "
+            f"{calendar.planting_window_start} to {calendar.planting_window_end}. "
+            f"The {weather.data_origin.value} weather result used {weather.temperature_c} °C and "
             f"{weather.forecast_precipitation_mm} mm precipitation. "
             f"Structured calculations estimate BDT {finance.total_cost_bdt} total cost, "
             f"BDT {finance.net_profit_bdt} net profit, and "
             f"{finance.roi_percent}% ROI."
         ),
         highlights=[
-            f"{len(calendar.activities)} dated activities were generated.",
+            (
+                f"{len(calendar.activities)} dated activities were generated."
+                if calendar.planting_date is not None
+                else (
+                    f"{len(calendar.activities)} activities use a structured planting "
+                    "window and relative timing."
+                )
+            ),
             (f"Break-even price is BDT {finance.break_even_price_bdt_per_kg} per kg."),
             "All scores, dates, and money values come from deterministic services.",
         ],

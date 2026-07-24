@@ -18,7 +18,6 @@ from agrisense_api.engines.units import normalize_area_to_acres
 from agrisense_api.engines.weather_risk import DeterministicWeatherRiskEngine
 from agrisense_api.schemas.intake import season_matches
 
-QUANTITY = Decimal("0.0001")
 PREPARATION_LEAD_DAYS = 14
 
 
@@ -113,10 +112,27 @@ def _select_planting_template(
     ]
     if specifically_named:
         candidates = specifically_named
-    in_window = [
+    supported = [
         row
         for row in candidates
-        if _within_month_day_window(request.planting_date, row.start_month_day, row.end_month_day)
+        if row.start_month_day is not None and row.end_month_day is not None
+    ]
+    if not supported:
+        raise DeterministicEngineError(
+            code=EngineErrorCode.MISSING_DATA,
+            message="The crop has no complete structured planting window.",
+            details={"crop_id": crop.crop_id, "season": request.season},
+        )
+    if request.planting_date is None:
+        return sorted(supported, key=lambda row: row.record_id)[0]
+    in_window = [
+        row
+        for row in supported
+        if _within_month_day_window(
+            request.planting_date,
+            row.start_month_day,
+            row.end_month_day,
+        )
     ]
     if not in_window:
         raise DeterministicEngineError(
@@ -183,8 +199,18 @@ class DeterministicSeasonCalendarEngine:
 
         area_acres = normalize_area_to_acres(request.farm_size, request.farm_size_unit)
         planting_template = _select_planting_template(crop, request)
+        if planting_template.start_month_day is None or planting_template.end_month_day is None:
+            raise DeterministicEngineError(
+                code=EngineErrorCode.MISSING_DATA,
+                message="The crop has no complete structured planting window.",
+                details={"crop_id": crop.crop_id, "season": request.season},
+            )
         harvest_offset, harvest_sources = _harvest_offset(crop)
-        harvest_date = request.planting_date + timedelta(days=harvest_offset)
+        harvest_date = (
+            request.planting_date + timedelta(days=harvest_offset)
+            if request.planting_date is not None
+            else None
+        )
         risk_codes = self._weather_risk_engine.evaluate(
             WeatherRiskRequest(weather=request.weather)
         ).codes
@@ -193,7 +219,8 @@ class DeterministicSeasonCalendarEngine:
         def add_activity(
             activity_type: CalendarActivityType,
             title: str,
-            scheduled_date: date,
+            scheduled_date: date | None,
+            timing_window: str,
             source_ids: tuple[str, ...],
             *,
             quantity: Decimal | None = None,
@@ -207,6 +234,7 @@ class DeterministicSeasonCalendarEngine:
                     activity_type=activity_type,
                     title=title,
                     scheduled_date=scheduled_date,
+                    timing_window=timing_window,
                     quantity=quantity,
                     unit=unit,
                     source_ids=list(source_ids),
@@ -219,7 +247,16 @@ class DeterministicSeasonCalendarEngine:
         add_activity(
             CalendarActivityType.PREPARATION,
             "Prepare land",
-            request.planting_date - timedelta(days=PREPARATION_LEAD_DAYS),
+            (
+                request.planting_date - timedelta(days=PREPARATION_LEAD_DAYS)
+                if request.planting_date is not None
+                else None
+            ),
+            (
+                f"{PREPARATION_LEAD_DAYS} days before the confirmed planting date"
+                if request.planting_date is not None
+                else f"{PREPARATION_LEAD_DAYS} days before the supported planting window"
+            ),
             planting_template.source_ids,
             assumptions=[
                 "Preparation is scheduled 14 days before planting by deterministic policy "
@@ -230,6 +267,11 @@ class DeterministicSeasonCalendarEngine:
             CalendarActivityType.PLANTING,
             planting_template.activity,
             request.planting_date,
+            (
+                request.planting_date.isoformat()
+                if request.planting_date is not None
+                else (f"{planting_template.start_month_day} to {planting_template.end_month_day}")
+            ),
             planting_template.source_ids,
         )
 
@@ -260,11 +302,13 @@ class DeterministicSeasonCalendarEngine:
                 CalendarActivityType.FERTILIZER,
                 f"Plan seasonal {fertilizer.fertilizer_name} applications",
                 request.planting_date,
-                fertilizer.source_ids,
-                quantity=(fertilizer.value * area_acres).quantize(
-                    QUANTITY,
-                    rounding=ROUND_HALF_UP,
+                (
+                    f"From {request.planting_date.isoformat()}; follow the structured method"
+                    if request.planting_date is not None
+                    else "From planting; follow the structured application method"
                 ),
+                fertilizer.source_ids,
+                quantity=fertilizer.value * area_acres,
                 unit="kg",
                 assumptions=[
                     "The structured season-total rate is scaled by farm area.",
@@ -301,7 +345,12 @@ class DeterministicSeasonCalendarEngine:
                 CalendarActivityType.IRRIGATION,
                 f"Irrigation {irrigation.event_number or ''}: "
                 f"{irrigation.growth_stage or 'scheduled irrigation'}".strip(),
-                request.planting_date + timedelta(days=offset),
+                (
+                    request.planting_date + timedelta(days=offset)
+                    if request.planting_date is not None
+                    else None
+                ),
+                f"{offset} days after planting",
                 irrigation.source_ids,
                 assumptions=[
                     "The midpoint of the structured day-offset range is used.",
@@ -313,6 +362,7 @@ class DeterministicSeasonCalendarEngine:
             CalendarActivityType.HARVEST,
             "Harvest mature crop",
             harvest_date,
+            f"{harvest_offset} days after planting",
             harvest_sources,
             assumptions=["The midpoint of the structured maturity range is used."],
         )
@@ -326,7 +376,7 @@ class DeterministicSeasonCalendarEngine:
         }
         activities.sort(
             key=lambda item: (
-                item.scheduled_date,
+                item.scheduled_date or date.max,
                 priority[item.activity_type],
                 item.title,
             )
@@ -342,11 +392,27 @@ class DeterministicSeasonCalendarEngine:
             season=request.season,
             planting_date=request.planting_date,
             harvest_date=harvest_date,
-            normalized_area_acres=area_acres.quantize(QUANTITY, rounding=ROUND_HALF_UP),
+            planting_window_start=planting_template.start_month_day,
+            planting_window_end=planting_template.end_month_day,
+            planning_basis=(
+                "confirmed_planting_date"
+                if request.planting_date is not None
+                else "structured_planting_window"
+            ),
+            normalized_area_acres=area_acres,
             activities=activities,
             source_ids=source_ids,
             assumptions=[
                 "All quantities and offsets come from structured relational records.",
+                (f"The farm location '{request.location}' was confirmed before planning."),
+                (
+                    "Exact dates are shown only because the farmer supplied a planting date."
+                    if request.planting_date is not None
+                    else (
+                        "No planting date was supplied, so unsupported exact dates are "
+                        "replaced by the structured planting window and relative timing."
+                    )
+                ),
                 "Weather flags are near-term warnings; refresh weather before each field action.",
             ],
         )

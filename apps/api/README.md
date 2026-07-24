@@ -211,9 +211,14 @@ Phase 3 runtime ingestion and retrieval use `DATABASE_URL`.
 
 Domain models inherit from `agrisense_api.db.base.Base`. Alembic uses that
 shared `Base.metadata`. The authorized production target is verified at
-`20260724_0002`. Future migrations still require separate review and
-authorization.
+`20260724_0002`. Revision `20260725_0003` adds Robi/Airtel farmer accounts and
+revocable sessions and is applied to the approved Neon development database.
+Production migration still requires separate review and authorization.
 
 The session dependency is `agrisense_api.db.session.get_db_session`. It owns
 session cleanup but deliberately does not auto-commit; deterministic service or
 repository code must define transaction boundaries explicitly.
+
+On Windows, start the local API with `python scripts/run_local_api.py` from the
+repository root. The runner selects the asyncio loop required by psycopg and
+loads the ignored `.env.local` without printing its values.

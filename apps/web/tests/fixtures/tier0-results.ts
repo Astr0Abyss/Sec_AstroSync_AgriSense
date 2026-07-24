@@ -10,6 +10,7 @@ const scoreBreakdown = {
   season: "18.00",
   soil: "17.00",
   water: "16.00",
+  location: "10.00",
   budget: "15.00",
   weather: "14.00",
   profitability: "12.00",
@@ -28,8 +29,13 @@ export const rankedCrops: RankedCrop[] = ["mustard", "maize", "potato"].map(
     estimated_cost_bdt: String(50000 + index * 5000),
     estimated_profit_bdt: String(70000 - index * 5000),
     expected_yield_kg: String(900 + index * 100),
+    cost_per_acre_bdt: String(50000 + index * 5000),
+    budget_status: "WITHIN_BUDGET",
+    budget_gap_bdt: "0",
+    affordable_area_acres: "1.00",
     assumptions: ["Uses confirmed farm inputs and structured crop records."],
     source_ids: [`crop-source-${index + 1}`],
+    data_origin: "estimated",
   }),
 );
 
@@ -44,6 +50,7 @@ export const cropSelectionOutput: CropSelectionSafeOutput = {
     max_daily_rain_mm: "7.00",
     max_wind_kph: "15.00",
     is_stale: false,
+    data_origin: "live",
   },
   citations: [
     {
@@ -53,6 +60,7 @@ export const cropSelectionOutput: CropSelectionSafeOutput = {
       organization: "BARI",
       source_url: "https://example.invalid/guide",
       similarity_score: 0.91,
+      data_origin: "cached",
     },
   ],
   evidence_warning: null,
@@ -64,6 +72,9 @@ export const seasonPlan: SeasonPlan = {
   season: "Rabi",
   planting_date: "2026-11-15",
   harvest_date: "2027-02-20",
+  planting_window_start: "11-01",
+  planting_window_end: "11-30",
+  planning_basis: "confirmed_planting_date",
   normalized_area_acres: "1.00",
   activities: [
     {
@@ -71,6 +82,7 @@ export const seasonPlan: SeasonPlan = {
       activity_type: "preparation",
       title: "Prepare land",
       scheduled_date: "2026-11-08",
+      timing_window: "2026-11-08",
       quantity: null,
       unit: null,
       source_ids: ["calendar-source-1"],
@@ -83,6 +95,7 @@ export const seasonPlan: SeasonPlan = {
       activity_type: "planting",
       title: "Plant mustard",
       scheduled_date: "2026-11-15",
+      timing_window: "2026-11-15",
       quantity: "3.00",
       unit: "kg",
       source_ids: ["calendar-source-2"],
@@ -93,6 +106,7 @@ export const seasonPlan: SeasonPlan = {
   ],
   source_ids: ["calendar-source-1", "calendar-source-2"],
   assumptions: ["Calendar dates come from structured schedule offsets."],
+  data_origin: "estimated",
   deterministic_policy_version: "season-calendar-v1",
 };
 
@@ -122,8 +136,14 @@ export const financeProjection: FinanceProjection = {
   break_even_price_bdt_per_kg: "55.56",
   break_even_yield_total_kg: "416.67",
   break_even_yield_kg_per_acre: "416.67",
+  cost_per_acre_bdt: "50000.00",
+  farmer_budget_bdt: "100000.00",
+  budget_status: "WITHIN_BUDGET",
+  budget_gap_bdt: "0",
+  affordable_area_acres: "1.00",
   source_ids: ["finance-source-1"],
   assumptions: ["No missing structured numeric values were substituted."],
+  data_origin: "estimated",
   formula_version: "deterministic-finance-v1",
 };
 

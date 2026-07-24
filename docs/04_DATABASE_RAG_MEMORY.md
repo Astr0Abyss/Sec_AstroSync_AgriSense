@@ -143,6 +143,16 @@ handoff and extends RAG chunk metadata for idempotency and filtering.
 Structured crop records are the only numeric source for later deterministic
 finance and ranking code. RAG chunk text is explanation/citation evidence only.
 
+A later seven-chunk soil-evidence delta is prepared for the same supported crop
+catalog. The `ingest-vectors` command synchronizes only `rag_documents` and
+`rag_chunks`, embeds only new or content-changed chunks, and updates metadata
+without regenerating an unchanged vector. Safe resolved source references are
+stored in vector metadata without writing the relational source table. The
+verified live count remains 42
+until a configured Neon/OpenAI ingestion and retrieval smoke test records the
+new live state. Jute and Sesame evidence from the wider handoff is intentionally
+excluded because those crops are not in the Tier 0 structured runtime catalog.
+
 ## Migration process
 
 1. Codex generates SQLAlchemy models and Alembic migration.

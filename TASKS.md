@@ -72,8 +72,14 @@ backend pytest reports
 - [x] Implement long-term confirmed farmer-memory repository foundations
 - [x] Gate reusable memory facts/summaries to authenticated non-anonymous
   subjects; anonymous users retain only active-conversation state
-- [ ] Connect account sign-up/authentication before enabling cross-session
-  farmer memory
+- [-] Connect Robi/Airtel account sign-up, sign-in, profile editing, and
+  authenticated conversation hydration. Code, migration, focused backend
+  tests, frontend lint, and typecheck pass; `20260725_0003` is applied to the
+  approved Neon development target. Farmer-driven local UI verification is
+  pending.
+- [x] Restrict categorical farmer inputs to supported soil, water, season, and
+  farm-size-unit choices; deterministically accept close spelling mistakes and
+  loop on invalid values without inventing facts.
 - [x] Add typed conversation-summary and confirmed-fact repository foundations
 - [x] Verify PostgreSQL memory isolation by user and farm on Neon development
 - [x] Implement agent run/step trace repository and skeleton workflow capture
@@ -102,6 +108,11 @@ backend pytest reports
 - [x] Add and pass the 20-query real semantic retrieval evaluation set against
   approved Neon development with 1536-dimensional OpenAI query embeddings
 - [x] Add threshold-based low-confidence warning behavior
+- [x] Incrementally add seven source-backed soil-evidence chunks for the
+  supported crop catalog without changing structured tables. Neon development
+  created five documents, seven chunks, and seven real 1536-dimensional
+  embeddings; the second ingestion created zero duplicates, and filtered
+  citation retrieval passed.
 
 ## Phase 4 — External tools and deterministic engines
 
@@ -151,6 +162,10 @@ backend pytest reports
 - [x] Return deterministic targeted intake/final responses when OpenAI is
   unavailable instead of failing an otherwise recoverable flow
 - [x] Persist provider, model, latency, and token counts when available
+- [x] Batch completed agent-step trace writes and use exit-durable LangGraph
+  checkpointing to reduce cross-region Neon transactions. The same vague
+  intake benchmark improved from 21.81 seconds to 11.67 seconds while
+  preserving checkpoint resume, SSE order, and persisted judge trace.
 - [x] Canonicalize Rabi/Kharif aliases and block season-incompatible crops
   before selection
 - [x] Recover from fewer than three compatible structured records by asking
