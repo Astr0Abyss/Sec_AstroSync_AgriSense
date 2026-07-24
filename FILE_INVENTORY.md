@@ -1,7 +1,7 @@
 # File Inventory
 
 This inventory lists the intentional, non-ignored repository files through the
-Phase 3 RAG/memory foundation.
+Phase 3 RAG/memory foundation and the location/weather API feature.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -33,6 +33,8 @@ through `.gitignore`.
 - `apps/api/agrisense_api/api/routes/__init__.py`
 - `apps/api/agrisense_api/api/routes/agent.py`
 - `apps/api/agrisense_api/api/routes/health.py`
+- `apps/api/agrisense_api/api/routes/location.py`
+- `apps/api/agrisense_api/api/routes/weather.py`
 - `apps/api/agrisense_api/agent/__init__.py`
 - `apps/api/agrisense_api/agent/intake.py`
 - `apps/api/agrisense_api/agent/routing.py`
@@ -51,6 +53,9 @@ through `.gitignore`.
 - `apps/api/agrisense_api/db/models/entities.py`
 - `apps/api/agrisense_api/memory/__init__.py`
 - `apps/api/agrisense_api/memory/repository.py`
+- `apps/api/agrisense_api/providers/__init__.py`
+- `apps/api/agrisense_api/providers/nominatim.py`
+- `apps/api/agrisense_api/providers/open_meteo.py`
 - `apps/api/agrisense_api/rag/__init__.py`
 - `apps/api/agrisense_api/rag/cli.py`
 - `apps/api/agrisense_api/rag/embeddings.py`
@@ -62,6 +67,11 @@ through `.gitignore`.
 - `apps/api/agrisense_api/schemas/agent.py`
 - `apps/api/agrisense_api/schemas/common.py`
 - `apps/api/agrisense_api/schemas/intake.py`
+- `apps/api/agrisense_api/schemas/location.py`
+- `apps/api/agrisense_api/schemas/weather.py`
+- `apps/api/agrisense_api/services/__init__.py`
+- `apps/api/agrisense_api/services/location.py`
+- `apps/api/agrisense_api/services/weather.py`
 - `apps/api/agrisense_api/tools/__init__.py`
 - `apps/api/agrisense_api/tools/interfaces.py`
 - `apps/api/agrisense_api/tools/mocks.py`
@@ -90,11 +100,13 @@ through `.gitignore`.
 - `apps/api/tests/test_health.py`
 - `apps/api/tests/test_intake.py`
 - `apps/api/tests/test_intent_routing.py`
+- `apps/api/tests/test_location.py`
 - `apps/api/tests/test_memory_repository.py`
 - `apps/api/tests/test_phase3_handoff.py`
 - `apps/api/tests/test_rag_retrieval.py`
 - `apps/api/tests/test_real_database_readiness.py`
 - `apps/api/tests/test_real_memory_repository.py`
+- `apps/api/tests/test_weather.py`
 
 ## Next.js application
 

@@ -13,12 +13,14 @@ from agrisense_api.core.errors import register_error_handlers
 from agrisense_api.core.logging import configure_logging
 from agrisense_api.core.middleware import RequestIDMiddleware
 from agrisense_api.db.session import DatabaseManager
+from agrisense_api.services.location import LocationSearchService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     application_settings = settings or get_settings()
     configure_logging(application_settings.log_level)
     database = DatabaseManager(application_settings)
+    location_search_service = LocationSearchService(application_settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -32,6 +34,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = application_settings
     application.state.database = database
+    application.state.location_search_service = location_search_service
 
     register_error_handlers(application)
     application.include_router(health_router)

@@ -1,10 +1,10 @@
 # AgriSense API
 
 The API contains the async FastAPI/Neon foundation, a bounded LangGraph intake
-and trace skeleton, and the Phase 3 seven-crop RAG/memory foundation. The
-standalone RAG commands use OpenAI embeddings and Neon development; they are
-not yet wired into the agent graph. Live weather, crop scoring, finance, and
-calendar tools remain outside this phase.
+and trace skeleton, the Phase 3 seven-crop RAG/memory foundation, and standalone
+Bangladesh location/weather APIs. The RAG and real provider services are not
+yet wired into the agent graph. Crop scoring, finance, and calendar tools
+remain outside this phase.
 
 ## Requirements
 
@@ -12,6 +12,7 @@ calendar tools remain outside this phase.
 - A pooled Neon PostgreSQL URL in `DATABASE_URL` for runtime traffic
 - `vector` and `pgcrypto` installed in the selected Neon database
 - An OpenAI key for real `text-embedding-3-large` ingestion and retrieval
+- Internet access for optional live Nominatim and Open-Meteo requests
 
 Settings prioritize process environment variables and also support an ignored
 local `.env` file in the current directory or repository root. Secret values
@@ -41,6 +42,10 @@ The routes are:
 
 - `GET /health`: process liveness only; no dependency calls
 - `GET /ready`: bounded `SELECT 1`, `vector`, and `pgcrypto` checks
+- `GET /api/v1/location/search`: Bangladesh-only candidates from separate
+  `district` and `upazila` query fields
+- `GET /api/v1/weather`: Asia/Dhaka current, hourly, and daily forecasts for
+  confirmed coordinates (`forecast_days` defaults to 7; range 1–16)
 - `POST /api/v1/agent/runs`: create a queued intake workflow run
 - `GET /api/v1/agent/runs/{run_id}`: read safe run status and output
 - `GET /api/v1/agent/runs/{run_id}/events`: execute/replay ordered SSE progress
@@ -50,6 +55,14 @@ The agent routes require the proposed initial migration and an existing
 conversation row. Opening the SSE route executes a queued run. Incomplete
 intake asks one question for the highest-priority missing field; complete
 intake only reaches explicitly mocked downstream tools.
+
+Location search uses an identifying, configurable `NOMINATIM_USER_AGENT`,
+successful-result caching, and the public-service one-request-per-second
+minimum. Weather responses preserve provider values/units, retrieval time,
+staleness, attribution, and provider metadata. Every daily item with rain data
+includes deterministic agricultural advice at the documented thresholds.
+Both routes return standard safe 422 validation and sanitized 503 provider
+error envelopes with request IDs.
 
 `/ready` returns HTTP 503 with bounded statuses such as `not_configured`,
 `not_checked`, `missing`, `invalid`, or `error` until every check passes. It
@@ -67,6 +80,8 @@ never returns a database URL, host, username, password, or API key.
 The real-database readiness test skips automatically when `DATABASE_URL` is
 absent. The memory integration test also skips without `DATABASE_URL` and
 creates then deletes isolated development-only fixtures.
+The location/weather suites mock both public providers. Their combined live
+smoke test is opt-in with `AGRISENSE_RUN_LIVE_TESTS=1`.
 
 ## Phase 3 RAG commands
 

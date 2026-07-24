@@ -31,8 +31,8 @@ flowchart LR
     NODES --> REGISTRY["Typed mock tool registry<br/>FOUNDATION"]
     GRAPH -.-> MEMORY["Farmer summaries/facts repository<br/>FOUNDATION"]
     REGISTRY --> RAG["Seven-crop pgvector RAG<br/>COMPLETE"]
-    REGISTRY -.-> GEO["Nominatim location tool<br/>PLANNED"]
-    REGISTRY -.-> WEATHER["Open-Meteo weather tool<br/>PLANNED"]
+    API --> GEO["Nominatim location API<br/>COMPLETE"]
+    API --> WEATHER["Open-Meteo weather API<br/>COMPLETE"]
     REGISTRY -.-> CROP["Deterministic crop ranking<br/>PLANNED"]
     REGISTRY -.-> PLAN["Deterministic calendar tool<br/>PLANNED"]
     REGISTRY -.-> FIN["Deterministic finance engine<br/>PLANNED"]
@@ -46,14 +46,15 @@ flowchart LR
 Solid arrows are implemented calls or bounded foundations. Dotted arrows show
 planned or deferred integrations. The standalone RAG service calls OpenAI
 embeddings and Neon development. The backend intake/trace skeleton is not yet
-wired to RAG and does not call real weather/location services, bdapps, or
-production infrastructure.
+wired to RAG and does not call the real weather/location services from the
+agent graph. Dedicated typed API routes now call Nominatim and Open-Meteo;
+bdapps and production infrastructure remain untouched.
 
 ## Main folders and purposes
 
 | Path | Status | Purpose |
 |---|---|---|
-| `apps/api/` | **COMPLETE** | FastAPI application, settings, middleware, health/readiness routes, async database boundary, models, Alembic, and backend tests. |
+| `apps/api/` | **COMPLETE** | FastAPI application, settings, middleware, health/readiness, location/weather routes, async database boundary, models, Alembic, and backend tests. |
 | `apps/web/` | **COMPLETE** | Next.js TypeScript App Router foundation with responsive status and placeholder views. |
 | `packages/shared/` | **COMPLETE** | Small stable TypeScript health, readiness, error, agent-status, and trace-status contracts. |
 | `data/rag/` | **FOUNDATION** | RAG source manifest and ignored raw/curated data boundaries; no ingestion pipeline or corpus is implemented. |
@@ -75,13 +76,13 @@ production infrastructure.
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Stable Phase 1 health/readiness/error contracts; later application routes remain specifications. |
 | Memory | **FOUNDATION** | `memory/repository.py`, `db/models/entities.py`, `tests/test_memory_repository.py`, `tests/test_real_memory_repository.py` | Typed PostgreSQL repositories for versioned summaries and confirmed facts are implemented and isolation-tested by user and farm. User/farm/message repositories and LangGraph checkpointing remain planned. |
 | RAG | **COMPLETE** | `rag/`, `db/models/crop_data.py`, `data/phase2_crop_handoff/`, Phase 3 migration and tests | Idempotent ingestion, content hashes, real `text-embedding-3-large` vectors at 1536 dimensions, exact cosine retrieval, filters, and citations are verified on Neon development. Low-confidence behavior and the 20-query evaluation set remain planned. |
-| Weather / location | **FOUNDATION** | `weather_snapshots` model/migration, `docs/07_TOOL_SPECIFICATIONS.md`, `references/WEATHER_SOIL_API_REFERENCE.md` | Weather persistence is proposed. Nominatim geocoding, caching/rate limiting, and Open-Meteo calls are planned. |
+| Weather / location APIs | **COMPLETE** | `api/routes/location.py`, `api/routes/weather.py`, `providers/`, `services/location.py`, `services/weather.py`, `schemas/location.py`, `schemas/weather.py`, and focused tests | `GET /api/v1/location/search` provides cached, rate-limited Bangladesh candidates from separate district/upazila fields. `GET /api/v1/weather` preserves typed current/hourly/daily values, units, attribution, retrieval time, provider metadata, and deterministic rain advice. Agent-graph wiring and weather snapshot persistence remain planned. |
 | Crop ranking | **FOUNDATION** | `crop_recommendations` model/migration, `docs/07_TOOL_SPECIFICATIONS.md` | Output persistence exists in the proposed schema; the deterministic scorer and source-backed crop profiles are planned. |
 | Finance | **FOUNDATION** | `financial_projections` model/migration, `docs/08_FINANCIAL_ENGINE_SPEC.md` | Projection persistence and formula specification exist; deterministic Decimal calculations are planned. |
 | Season planning | **FOUNDATION** | `season_plans` and `season_activities` models/migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Plan/activity persistence exists; the deterministic date engine and sourced activity templates are planned. |
 | SSE progress stream | **FOUNDATION** | `api/routes/agent.py`, `agent/workflow.py`, `schemas/agent.py`, `docs/09_API_CONTRACT.md` | `GET /api/v1/agent/runs/{run_id}/events` executes a queued skeleton run and streams ordered safe node/tool/terminal events. Reconnect replay is supported; frontend integration and production disconnect/recovery testing remain planned. |
 | Intent router | **FOUNDATION** | `agent/routing.py`, `agent/intake.py`, `tests/test_intent_routing.py` | Deterministic routing covers intake, recommendations, crop selection, season plan, and follow-up. Missing required fields always take priority. No LLM fallback is implemented. |
-| Internal Python tool registry | **FOUNDATION** | `tools/interfaces.py`, `tools/mocks.py` | Typed, replaceable interfaces and deterministic mock fixtures exist for weather, crop ranking, finance, and calendar. Every output is marked mock; geocoding, RAG, and all real/deterministic domain implementations remain planned. |
+| Internal Python tool registry | **FOUNDATION** | `tools/interfaces.py`, `tools/mocks.py` | Typed, replaceable interfaces and deterministic mock fixtures exist for weather, crop ranking, finance, and calendar. Every graph output remains marked mock; the real location/weather services are exposed separately and are not yet wired into the registry or graph. |
 | LangGraph | **FOUNDATION** | `agent/state.py`, `agent/workflow.py`, `agent/intake.py` | One controlled `StateGraph` routes intake to a single-field follow-up or explicit mock tool paths. PostgreSQL checkpointing, extraction, interrupts/resume, RAG, real tools, and full Tier 0 nodes remain planned. |
 | Agent trace | **FOUNDATION** | `tracing/repository.py`, `api/routes/agent.py`, `agent/workflow.py`, `agent_runs` and `agent_steps` models/migration | SQL repository writes run/step status, safe inputs/outputs, source metadata, timings, and classified failures. Status/trace/SSE APIs exist and contact values are redacted. Development-database integration and frontend rendering remain planned. |
 | LangSmith | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md` | Optional developer debugging only. It does not replace the application-owned judge trace and must not receive secrets or unnecessary farmer data. |
@@ -123,7 +124,9 @@ explicit downgrades.
 |---|---|---|
 | `GET /health` | **COMPLETE** | Process liveness only. |
 | `GET /ready` | **COMPLETE** | Bounded database and extension readiness with safe statuses. |
-| `/api/v1` router boundary | **FOUNDATION** | Agent routes are registered in `api/router.py`; other Tier 0 route groups remain planned. |
+| `/api/v1` router boundary | **FOUNDATION** | Agent, location, and weather routes are registered in `api/router.py`; other Tier 0 route groups remain planned. |
+| `GET /api/v1/location/search` | **COMPLETE** | Separate validated `district` and `upazila` inputs, exact Bangladesh query construction, typed confirmation candidates, cache/rate limit, attribution, and sanitized provider failures. |
+| `GET /api/v1/weather` | **COMPLETE** | Validated coordinates and 1–16 day range; Asia/Dhaka current/hourly/daily Open-Meteo data, raw units, staleness, attribution/provider metadata, and deterministic daily rain advice. |
 | Conversations and farm profile routes | **PLANNED** | Contract only in `docs/09_API_CONTRACT.md`. |
 | `POST /api/v1/agent/runs` | **FOUNDATION** | Creates a queued `agent_runs` record using the existing PostgreSQL schema. Requires an existing conversation ID. |
 | `GET /api/v1/agent/runs/{run_id}` | **FOUNDATION** | Returns safe run status/output/error fields. |
@@ -144,7 +147,7 @@ explicit downgrades.
 | FastAPI application on the VPS | FastAPI **COMPLETE**; VPS deployment **PLANNED** |
 | Neon PostgreSQL with `pgvector` | Phase 3 schema, data, embeddings, and filtered retrieval **COMPLETE** in development |
 | Postgres-backed LangGraph checkpoints and memory | Summary/fact repository **FOUNDATION** and isolation-tested; checkpointer **PLANNED** |
-| Deterministic weather, crop ranking, finance, and calendar tools | Tool contracts/schema boundaries **FOUNDATION**; implementations **PLANNED** |
+| Deterministic weather, crop ranking, finance, and calendar tools | Location/weather HTTP APIs **COMPLETE**; graph integration and persistence **PLANNED**; crop/finance/calendar contracts remain **FOUNDATION** |
 | Controlled LangGraph workflow | Intake/trace skeleton **FOUNDATION**; full Tier 0 workflow **PLANNED**; autonomous multi-agent swarm **DEFERRED** |
 | Judge-visible trace through DB, API, and UI | DB capture and backend APIs **FOUNDATION**; development DB verification and UI integration **PLANNED** |
 

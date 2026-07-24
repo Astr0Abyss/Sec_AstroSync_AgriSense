@@ -89,8 +89,10 @@ Production was not accessed or changed.
 
 ## Phase 4 — External tools and deterministic engines
 
-- [ ] Implement cached geocoding tool
-- [ ] Implement Open-Meteo forecast tool
+- [x] Implement cached Bangladesh-only Nominatim geocoding API with one-request-per-second enforcement
+- [x] Implement Open-Meteo current, hourly, and daily forecast API with deterministic rain advice
+- [x] Verify mocked provider failures use sanitized 503 envelopes and invalid inputs use safe 422 envelopes
+- [x] Run a live Mymensingh location-to-weather smoke test against both public providers
 - [ ] Implement optional SoilGrids enrichment with strict rate limit
 - [ ] Implement source-backed crop reference loader
 - [ ] Implement deterministic crop ranking

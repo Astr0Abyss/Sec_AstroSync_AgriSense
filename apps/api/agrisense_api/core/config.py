@@ -54,6 +54,24 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_backup_model: str = "gemini-3.5-flash"
 
+    http_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    http_read_timeout_seconds: float = Field(default=15.0, gt=0, le=60)
+    provider_max_attempts: int = Field(default=2, ge=1, le=3)
+    provider_retry_backoff_seconds: float = Field(default=0.5, ge=0, le=5)
+
+    nominatim_base_url: str = "https://nominatim.openstreetmap.org"
+    nominatim_user_agent: str = Field(
+        default=("AgriSense-AI/0.1 (+https://github.com/Astr0Abyss/Sec_AstroSync_AgriSense)"),
+        min_length=10,
+        max_length=256,
+    )
+    nominatim_min_interval_seconds: float = Field(default=1.0, ge=0, le=10)
+    nominatim_cache_ttl_seconds: int = Field(default=86400, ge=0, le=604800)
+    nominatim_search_limit: int = Field(default=5, ge=1, le=10)
+
+    open_meteo_base_url: str = "https://api.open-meteo.com"
+    weather_stale_hours: int = Field(default=3, ge=1, le=24)
+
     @field_validator(
         "database_url",
         "database_url_direct",
@@ -85,6 +103,8 @@ class Settings(BaseSettings):
             raise ValueError("Wildcard CORS is unsafe when credentials are enabled")
         if self.openai_embedding_dimensions != 1536:
             raise ValueError("OPENAI_EMBEDDING_DIMENSIONS must remain 1536")
+        if self.app_env != "test" and self.nominatim_min_interval_seconds < 1:
+            raise ValueError("NOMINATIM_MIN_INTERVAL_SECONDS must be at least 1 outside tests")
         return self
 
     @property

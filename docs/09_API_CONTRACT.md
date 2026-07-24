@@ -93,8 +93,40 @@ run.failed
 ```
 
 The current foundation executes queued runs when this stream is opened and
-replays persisted safe trace events after termination. Weather, crop ranking,
-finance, and calendar events are explicitly mocked until their later phases.
+replays persisted safe trace events after termination. The standalone
+location/weather APIs are real, but weather, crop ranking, finance, and
+calendar events inside the agent graph remain explicitly mocked until their
+integration phases.
+
+## Location
+
+### `GET /api/v1/location/search`
+
+Required query parameters:
+
+- `district`
+- `upazila`
+
+The service constructs `{upazila}, {district}, Bangladesh`, sends a
+Bangladesh-only Nominatim search, and returns typed candidates for explicit
+farmer confirmation. Results include retrieval time, cache state, attribution,
+and safe provider metadata. Provider failures use a sanitized HTTP 503 error
+envelope.
+
+## Weather
+
+### `GET /api/v1/weather`
+
+Required query parameters:
+
+- `latitude` from -90 through 90
+- `longitude` from -180 through 180
+
+Optional `forecast_days` defaults to 7 and accepts 1 through 16. Responses
+contain Asia/Dhaka current, hourly, and daily Open-Meteo values with raw units,
+`retrieved_at`, `is_stale`, attribution, and provider metadata. Each daily item
+with a numeric `rain_sum` includes deterministic `agricultural_advice`.
+Provider failures use a sanitized HTTP 503 error envelope.
 
 ## Farm profile
 

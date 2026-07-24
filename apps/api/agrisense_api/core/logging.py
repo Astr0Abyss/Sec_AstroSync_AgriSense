@@ -44,3 +44,7 @@ def configure_logging(level: str) -> None:
     root.handlers.clear()
     root.addHandler(handler)
     root.setLevel(level)
+    # HTTP client INFO messages contain full provider URLs and query strings,
+    # including farm coordinates. Provider adapters emit sanitized events.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
