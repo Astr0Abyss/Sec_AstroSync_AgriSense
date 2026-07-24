@@ -21,7 +21,7 @@
 | Database secrets | Ready locally | Pooled and direct URLs stored privately |
 | Database application schema | Proposed, not applied | Alembic revision `20260724_0001` awaits human review |
 | OpenAI API budget | Planned | USD 100 for production and embeddings |
-| Tier 0 language provider | Active | OpenAI Responses API `gpt-5.6-sol` only |
+| Tier 0 language provider | Active | OpenAI Responses API only: fast `gpt-5-mini` intake, `gpt-5.6-luna` final explanation, bounded `gpt-5.6-terra` fallback |
 | RAG corpus | Pending | Collect focused official/public documents |
 | bdapps | Pending | Implement CaaS after Tier 0 core is stable |
 

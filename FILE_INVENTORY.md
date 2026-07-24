@@ -136,6 +136,7 @@ through `.gitignore`.
 - `apps/api/tests/test_crop_ranking_engine.py`
 - `apps/api/tests/test_cors.py`
 - `apps/api/tests/test_database_url.py`
+- `apps/api/tests/test_embedding_provider.py`
 - `apps/api/tests/test_errors_and_middleware.py`
 - `apps/api/tests/test_financial_engine.py`
 - `apps/api/tests/test_health.py`
@@ -266,6 +267,8 @@ through `.gitignore`.
 - `docs/15_DEMO_SUBMISSION_PLAN.md`
 - `docs/16_SECURITY_PRIVACY.md`
 - `docs/17_TIER1_TIER2_BACKLOG.md`
+- `docs/BRANCH_CONSOLIDATION_MATRIX.md`
+- `docs/FINAL_CONSOLIDATION_REPORT.md`
 - `docs/TIER0_ACCEPTANCE_REPORT.md`
 
 ## Sanitized references

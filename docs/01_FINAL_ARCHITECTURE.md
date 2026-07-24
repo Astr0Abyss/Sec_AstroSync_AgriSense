@@ -9,7 +9,7 @@ flowchart LR
 
     API --> IR[Intent Router\nDeterministic first]
     IR -->|Known intent| G[Controlled LangGraph Workflow]
-    IR -->|Unclear language only| LLM[OpenAI Responses API\ngpt-5.6-sol]
+    IR -->|Unclear language only| LLM[OpenAI Responses API\nfast intake + bounded OpenAI fallback]
     LLM -->|Resolved intent| G
     G -.->|Structured extraction + explanation| LLM
 
@@ -45,8 +45,10 @@ flowchart LR
   scoring, arithmetic, or date calculations.
 - Orchestration remains one controlled LangGraph workflow with specialized
   nodes, not an autonomous agent swarm.
-- Tier 0 language understanding and final explanation use only OpenAI
-  `gpt-5.6-sol`; deterministic services own all calculations.
+- Tier 0 language understanding and final explanation use only OpenAI:
+  `gpt-5-mini` for bounded structured intake, `gpt-5.6-luna` for the final
+  explanation, and `gpt-5.6-terra` only after a timeout, rate limit, or invalid
+  structured response. Deterministic services own all calculations.
 - Anonymous farmers retain the active conversation/thread only. Reusable
   cross-session memory requires a future signed-in account.
 

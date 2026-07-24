@@ -3,7 +3,9 @@
 ## Active Tier 0 language provider
 
 ```text
-gpt-5.6-sol
+intake: gpt-5-mini
+final: gpt-5.6-luna
+bounded OpenAI fallback: gpt-5.6-terra
 ```
 
 The active runtime uses only the OpenAI Responses API for language tasks. It
@@ -23,8 +25,9 @@ similarity.
 
 - Skip the model when validated structured input already supplies the answer.
 - Ask missing-field questions with deterministic wording.
-- Use `reasoning.effort = low`.
-- Limit structured output to 1,200 tokens.
+- Use minimal reasoning and a 400-token bound for fast structured intake.
+- Use none reasoning, low verbosity, streaming, and a 600-token bound for the
+  final explanation and its OpenAI fallback.
 - Set `store = false` on Responses API requests.
 - Make one bounded attempt with a 15-second model timeout.
 - Reuse one pooled HTTP client across requests.
@@ -33,7 +36,9 @@ similarity.
 
 ## Safe OpenAI failure behavior
 
-There is no alternate language-provider fallback.
+There is no alternate language-provider fallback. `gpt-5.6-terra` is a
+same-provider fallback and is tried only after timeout, rate limit, or invalid
+structured output.
 
 - During intake, keep every confirmed value and ask the next deterministic
   missing-field question with an example.

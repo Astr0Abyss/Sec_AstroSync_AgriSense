@@ -85,7 +85,8 @@ flowchart TD
 
 - Skip model work when validated structured intake is complete or a typed
   follow-up has already supplied its requested value.
-- Otherwise use OpenAI GPT-5.6 Sol with `IntakeExtraction` structured output.
+- Otherwise use the bounded OpenAI fast-intake model with
+  `IntakeExtraction` structured output.
 - Merge only fields listed in `explicit_fields`, only into still-missing
   values; supplied/confirmed values always take precedence.
 - Normalize lakh/bigha and canonical Bangladesh season aliases.
@@ -158,8 +159,8 @@ flowchart TD
 
 ### `explain`
 
-- OpenAI GPT-5.6 Sol converts immutable structured results into
-  farmer-friendly language.
+- The configured OpenAI final model converts immutable structured results
+  into farmer-friendly language.
 - Must cite source IDs and mention relevant weather/calculations.
 - The prompt explicitly forbids calculation or modification of scores, money,
   quantities, dates, and source IDs.
@@ -193,18 +194,18 @@ flowchart TD
 
 - Maximum graph steps per invocation: 20
 - Maximum external tool calls: 10
-- One OpenAI attempt per language task
+- One attempt per OpenAI model in the bounded primary/fallback route
 - OpenAI request timeout: 15 seconds
 - Per-tool timeout: 20 seconds
 - Total graph timeout: 75 seconds
 - No parallel side-effecting calls
 
 All limits are environment-configured within hard Pydantic bounds. The active
-runtime has no alternate language provider. OpenAI timeout, rate limit,
-connection/service failure, or malformed structured output uses the safe
-deterministic intake/final-response fallback. Missing intake, low RAG
-confidence, weather failure, deterministic validation failure, and safety
-limits never trigger another model call.
+runtime has no alternate language provider. OpenAI fallback is allowed only
+after timeout, rate limit, or malformed structured output; connection/service
+failure uses the safe deterministic intake/final-response fallback. Missing
+intake, low RAG confidence, weather failure, deterministic validation failure,
+and safety limits never trigger another model call.
 
 ## SSE milestones
 

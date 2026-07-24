@@ -160,8 +160,8 @@ backend pytest reports
   reconstruct canonical persisted replay/terminal events
 - [x] Make identical duplicate crop selection idempotent and reject stale or
   conflicting interrupt input
-- [x] Add one-attempt, 15-second OpenAI Responses routing with low reasoning,
-  1,200 output tokens, `store=false`, and reusable HTTP connections
+- [x] Add bounded OpenAI Responses routing with fast 400-token intake,
+  600-token final/fallback output, `store=false`, and reusable HTTP connections
 - [x] Return deterministic targeted intake/final responses when OpenAI is
   unavailable instead of failing an otherwise recoverable flow
 - [x] Persist provider, model, latency, and token counts when available
@@ -264,3 +264,22 @@ backend pytest reports
 - [ ] Record backup demo after final build
 - [ ] Freeze major features at T-4 hours
 - [x] Prepare and push the clean verified final `main` branch with a backup tag
+
+## Final branch consolidation
+
+- [x] Fetch and inspect every local and `origin/*` branch.
+- [x] Record head, unique commits, important files, migrations, feature,
+  classification, and decision in `docs/BRANCH_CONSOLIDATION_MATRIX.md`.
+- [x] Confirm all branch work except the mixed crop-data commit is already in
+  the consolidation history.
+- [x] Confirm the current crop payload is byte-identical to the unique
+  crop-data branch while continuing to exclude restricted source originals.
+- [x] Retain exactly one `Tier0Workflow`, one API route set, and Alembic
+  revisions `0001` through `0005`.
+- [x] Keep the season-negation correction and its farmer-field-preservation
+  regressions.
+- [x] Keep OpenAI-only active language routing and a lifespan-managed reusable
+  embedding HTTP client.
+- [x] Pass Ruff, mypy, 184 backend tests, 28 frontend tests, the frontend
+  production build, and the dedicated Tier 0 workflow regression.
+- [x] Complete tracked/non-ignored-untracked secret and generated-file review.
