@@ -43,9 +43,21 @@ Request:
 {
   "conversation_id": "uuid",
   "message": "I want to grow rice",
-  "language": "en"
+  "language": "en",
+  "intake": {
+    "location": null,
+    "farm_size": null,
+    "soil_type": null,
+    "water_availability": null,
+    "budget": null,
+    "target_season": null
+  }
 }
 ```
+
+`intake` is optional and contains only values explicitly supplied or previously
+confirmed. `farm_size`, when present, is `{ "value": 2, "unit": "acre" }`.
+The intake/trace foundation does not extract these values with an LLM yet.
 
 Response:
 
@@ -69,14 +81,20 @@ SSE stream containing safe events:
 run.started
 node.started
 node.completed
+node.failed
 tool.started
 tool.completed
+tool.failed
 retrieval.completed
 calculation.completed
 input.required
 run.completed
 run.failed
 ```
+
+The current foundation executes queued runs when this stream is opened and
+replays persisted safe trace events after termination. Weather, crop ranking,
+finance, and calendar events are explicitly mocked until their later phases.
 
 ## Farm profile
 

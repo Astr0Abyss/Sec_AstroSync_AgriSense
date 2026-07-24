@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from agrisense_api.schemas.intake import FarmerIntake
+
+
+class AgentRunStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    WAITING_FOR_INPUT = "waiting_for_input"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class AgentStepStatus(StrEnum):
+    STARTED = "started"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+    RETRYING = "retrying"
+
+
+class AgentRunCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    conversation_id: UUID
+    message: str = Field(min_length=1, max_length=4000)
+    language: str = Field(default="en", min_length=2, max_length=16)
+    intake: FarmerIntake = Field(default_factory=FarmerIntake)
+
+
+class AgentRunAccepted(BaseModel):
+    run_id: UUID
+    status: AgentRunStatus
+    stream_url: str
+
+
+class AgentRunView(BaseModel):
+    run_id: UUID
+    conversation_id: UUID
+    status: AgentRunStatus
+    safe_output: dict[str, Any] = Field(default_factory=dict)
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+class TraceStepView(BaseModel):
+    sequence: int
+    step_type: str
+    name: str
+    status: AgentStepStatus
+    safe_input: dict[str, Any] = Field(default_factory=dict)
+    safe_output: dict[str, Any] = Field(default_factory=dict)
+    source_metadata: dict[str, Any] = Field(default_factory=dict)
+    duration_ms: int | None = None
+    error_class: str | None = None
+    error_message: str | None = None
+
+
+class AgentTraceView(BaseModel):
+    run: AgentRunView
+    steps: list[TraceStepView]
+
+
+class ProgressEventType(StrEnum):
+    RUN_STARTED = "run.started"
+    NODE_STARTED = "node.started"
+    NODE_COMPLETED = "node.completed"
+    NODE_FAILED = "node.failed"
+    TOOL_STARTED = "tool.started"
+    TOOL_COMPLETED = "tool.completed"
+    TOOL_FAILED = "tool.failed"
+    INPUT_REQUIRED = "input.required"
+    RUN_COMPLETED = "run.completed"
+    RUN_FAILED = "run.failed"
+
+
+class ProgressEvent(BaseModel):
+    event: ProgressEventType
+    run_id: UUID
+    sequence: int = Field(ge=0)
+    occurred_at: datetime
+    name: str
+    status: str
+    payload: dict[str, Any] = Field(default_factory=dict)

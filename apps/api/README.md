@@ -1,9 +1,10 @@
 # AgriSense API
 
-Phase 1 provides the async FastAPI and Neon PostgreSQL foundation only. It does
-not initialize LangGraph, call a model, run RAG, or apply a database migration.
-The proposed initial migration contains the original 18-table Phase 1 schema;
-the additional tables in the full Tier 0 data design remain later-phase work.
+The API contains the async FastAPI/Neon foundation plus a bounded LangGraph
+intake and trace skeleton. It does not call a model, run RAG, call a live
+weather provider, calculate crop suitability/finance/dates, or apply a database
+migration. Downstream weather, crop, calendar, and finance tools are conspicuous
+deterministic mocks for interface and failure-path testing only.
 
 ## Requirements
 
@@ -39,7 +40,15 @@ The routes are:
 
 - `GET /health`: process liveness only; no dependency calls
 - `GET /ready`: bounded `SELECT 1`, `vector`, and `pgcrypto` checks
-- `/api/v1`: reserved prefix for later Tier 0 routes
+- `POST /api/v1/agent/runs`: create a queued intake workflow run
+- `GET /api/v1/agent/runs/{run_id}`: read safe run status and output
+- `GET /api/v1/agent/runs/{run_id}/events`: execute/replay ordered SSE progress
+- `GET /api/v1/agent/runs/{run_id}/trace`: read safe ordered run/step trace
+
+The agent routes require the proposed initial migration and an existing
+conversation row. Opening the SSE route executes a queued run. Incomplete
+intake asks one question for the highest-priority missing field; complete
+intake only reaches explicitly mocked downstream tools.
 
 `/ready` returns HTTP 503 with bounded statuses such as `not_configured`,
 `not_checked`, `missing`, `invalid`, or `error` until every check passes. It

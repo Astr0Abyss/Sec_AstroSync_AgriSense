@@ -30,7 +30,13 @@ through `.gitignore`.
 - `apps/api/agrisense_api/api/__init__.py`
 - `apps/api/agrisense_api/api/router.py`
 - `apps/api/agrisense_api/api/routes/__init__.py`
+- `apps/api/agrisense_api/api/routes/agent.py`
 - `apps/api/agrisense_api/api/routes/health.py`
+- `apps/api/agrisense_api/agent/__init__.py`
+- `apps/api/agrisense_api/agent/intake.py`
+- `apps/api/agrisense_api/agent/routing.py`
+- `apps/api/agrisense_api/agent/state.py`
+- `apps/api/agrisense_api/agent/workflow.py`
 - `apps/api/agrisense_api/core/__init__.py`
 - `apps/api/agrisense_api/core/config.py`
 - `apps/api/agrisense_api/core/errors.py`
@@ -42,7 +48,14 @@ through `.gitignore`.
 - `apps/api/agrisense_api/db/models/__init__.py`
 - `apps/api/agrisense_api/db/models/entities.py`
 - `apps/api/agrisense_api/schemas/__init__.py`
+- `apps/api/agrisense_api/schemas/agent.py`
 - `apps/api/agrisense_api/schemas/common.py`
+- `apps/api/agrisense_api/schemas/intake.py`
+- `apps/api/agrisense_api/tools/__init__.py`
+- `apps/api/agrisense_api/tools/interfaces.py`
+- `apps/api/agrisense_api/tools/mocks.py`
+- `apps/api/agrisense_api/tracing/__init__.py`
+- `apps/api/agrisense_api/tracing/repository.py`
 
 ## Alembic
 
@@ -55,11 +68,16 @@ through `.gitignore`.
 
 - `apps/api/tests/__init__.py`
 - `apps/api/tests/conftest.py`
+- `apps/api/tests/support/__init__.py`
+- `apps/api/tests/support/tracing.py`
+- `apps/api/tests/test_agent_workflow.py`
 - `apps/api/tests/test_config.py`
 - `apps/api/tests/test_cors.py`
 - `apps/api/tests/test_database_url.py`
 - `apps/api/tests/test_errors_and_middleware.py`
 - `apps/api/tests/test_health.py`
+- `apps/api/tests/test_intake.py`
+- `apps/api/tests/test_intent_routing.py`
 - `apps/api/tests/test_real_database_readiness.py`
 
 ## Next.js application

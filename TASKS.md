@@ -61,7 +61,7 @@ been applied.
 - [ ] Implement repositories for users/farms/farm_profiles
 - [ ] Implement repositories for conversations/messages/summaries
 - [ ] Implement long-term memory fact/history persistence
-- [ ] Implement agent run/step trace persistence
+- [x] Implement agent run/step trace repository and skeleton workflow capture
 - [ ] Implement weather snapshot persistence
 - [ ] Implement crop recommendation persistence
 - [ ] Implement season plan/activity persistence
@@ -99,11 +99,11 @@ been applied.
 
 ## Phase 5 — LangGraph Tier 0 flow
 
-- [ ] Define `AgriSenseState`
+- [x] Define the bounded intake/trace `AgriSenseState` skeleton
 - [ ] Implement context loader
 - [ ] Implement structured intake extraction
-- [ ] Implement missing-field detector
-- [ ] Implement targeted follow-up node
+- [x] Implement required-field detector
+- [x] Implement one-field targeted follow-up node
 - [ ] Implement weather node
 - [ ] Implement RAG retrieval node
 - [ ] Implement crop ranking node
@@ -113,7 +113,18 @@ been applied.
 - [ ] Implement explainability/final response node
 - [ ] Implement persistence node
 - [ ] Add loop, step, timeout, and retry limits
-- [ ] Stream safe trace events
+- [x] Stream safe trace events for the intake/mock-tool skeleton
+
+### Independent intake/trace backend phase
+
+- [x] Add validated farmer intake schema for all six official required fields
+- [x] Add deterministic-first intent routing
+- [x] Add one controlled LangGraph skeleton
+- [x] Add PostgreSQL `agent_runs` / `agent_steps` repository integration
+- [x] Add agent run, status, SSE, and trace routes
+- [x] Add typed deterministic mocks for weather, crop ranking, calendar, and finance
+- [x] Verify missing/complete intake, routing, SSE order, trace creation, and tool failure
+- [ ] Replace mocks only in their dedicated later phases; no mock output is valid agronomic advice
 
 ## Phase 6 — Frontend Tier 0
 

@@ -19,15 +19,15 @@ reported as implemented.
 flowchart LR
     U["Farmer / judge"] --> WEB["Next.js web foundation<br/>COMPLETE"]
     WEB -->|"GET /health and /ready"| API["FastAPI foundation<br/>COMPLETE"]
-    API -.->|"progress SSE"| SSE["Safe workflow progress<br/>PLANNED"]
+    API -->|"progress SSE"| SSE["Safe workflow progress<br/>FOUNDATION"]
     SSE -.-> WEB
     API --> DB["Async SQLAlchemy + Neon boundary<br/>FOUNDATION"]
     DB --> MIG["Alembic 18-table proposal<br/>COMPLETE / unapplied"]
 
-    API -.-> ROUTER["Deterministic-first intent router<br/>PLANNED"]
-    ROUTER -.-> GRAPH["Controlled LangGraph workflow<br/>PLANNED"]
-    GRAPH -.-> NODES["Specialized workflow nodes<br/>PLANNED"]
-    NODES -.-> REGISTRY["Internal Python tool registry<br/>PLANNED"]
+    API --> ROUTER["Deterministic-first intent router<br/>FOUNDATION"]
+    ROUTER --> GRAPH["Controlled LangGraph workflow<br/>FOUNDATION"]
+    GRAPH --> NODES["Intake + mock tool nodes<br/>FOUNDATION"]
+    NODES --> REGISTRY["Typed mock tool registry<br/>FOUNDATION"]
     GRAPH -.-> MEMORY["Checkpoint + farmer memory<br/>FOUNDATION"]
     REGISTRY -.-> RAG["Agricultural RAG<br/>FOUNDATION"]
     REGISTRY -.-> GEO["Nominatim location tool<br/>PLANNED"]
@@ -35,16 +35,17 @@ flowchart LR
     REGISTRY -.-> CROP["Deterministic crop ranking<br/>PLANNED"]
     REGISTRY -.-> PLAN["Deterministic calendar tool<br/>PLANNED"]
     REGISTRY -.-> FIN["Deterministic finance engine<br/>PLANNED"]
-    GRAPH -.-> TRACE["Safe agent trace<br/>FOUNDATION"]
+    GRAPH --> TRACE["Safe agent trace<br/>FOUNDATION"]
     GRAPH -.-> LS["Optional LangSmith debugging<br/>PLANNED"]
 
     API -.-> BD["bdapps CaaS<br/>DEFERRED"]
     API -.-> DISEASE["Disease detection<br/>DEFERRED"]
 ```
 
-Solid arrows are implemented Phase 1 calls or boundaries. Dotted arrows show
-planned or deferred integrations. Phase 1 does not call model providers,
-weather/location services, bdapps, or production infrastructure.
+Solid arrows are implemented calls or bounded foundations. Dotted arrows show
+planned or deferred integrations. The backend intake/trace skeleton does not
+call model providers, real weather/location services, RAG, bdapps, or
+production infrastructure.
 
 ## Main folders and purposes
 
@@ -75,11 +76,11 @@ weather/location services, bdapps, or production infrastructure.
 | Crop ranking | **FOUNDATION** | `crop_recommendations` model/migration, `docs/07_TOOL_SPECIFICATIONS.md` | Output persistence exists in the proposed schema; the deterministic scorer and source-backed crop profiles are planned. |
 | Finance | **FOUNDATION** | `financial_projections` model/migration, `docs/08_FINANCIAL_ENGINE_SPEC.md` | Projection persistence and formula specification exist; deterministic Decimal calculations are planned. |
 | Season planning | **FOUNDATION** | `season_plans` and `season_activities` models/migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Plan/activity persistence exists; the deterministic date engine and sourced activity templates are planned. |
-| SSE progress stream | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/09_API_CONTRACT.md`, `TASKS.md` | FastAPI-to-Next.js progress for intake, weather, RAG, ranking, finance, season plan, completion, and failure; no WebSocket transport is planned. |
-| Intent router | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/03_LANGGRAPH_AGENT_DESIGN.md` | Lightweight routing for intake, recommendations, crop selection, season plan, and follow-up. Deterministic state/action rules run first; an LLM is used only when intent remains unclear. |
-| Internal Python tool registry | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/07_TOOL_SPECIFICATIONS.md` | Typed registry for geocode, weather, RAG, crop ranking, finance, and calendar tools. Internal MCP is deferred. |
-| LangGraph | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md`, `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `TASKS.md` | One controlled `StateGraph` with specialized nodes, typed state, interrupts, retries, limits, and persistence; no autonomous agent swarm. |
-| Agent trace | **FOUNDATION** | `agent_runs` and `agent_steps` models/migration, shared trace statuses, `docs/10_FRONTEND_UX_TRACE.md` | Trace storage/status contracts exist; graph/tool event capture, APIs, sanitization integration, and UI panel are planned. |
+| SSE progress stream | **FOUNDATION** | `api/routes/agent.py`, `agent/workflow.py`, `schemas/agent.py`, `docs/09_API_CONTRACT.md` | `GET /api/v1/agent/runs/{run_id}/events` executes a queued skeleton run and streams ordered safe node/tool/terminal events. Reconnect replay is supported; frontend integration and production disconnect/recovery testing remain planned. |
+| Intent router | **FOUNDATION** | `agent/routing.py`, `agent/intake.py`, `tests/test_intent_routing.py` | Deterministic routing covers intake, recommendations, crop selection, season plan, and follow-up. Missing required fields always take priority. No LLM fallback is implemented. |
+| Internal Python tool registry | **FOUNDATION** | `tools/interfaces.py`, `tools/mocks.py` | Typed, replaceable interfaces and deterministic mock fixtures exist for weather, crop ranking, finance, and calendar. Every output is marked mock; geocoding, RAG, and all real/deterministic domain implementations remain planned. |
+| LangGraph | **FOUNDATION** | `agent/state.py`, `agent/workflow.py`, `agent/intake.py` | One controlled `StateGraph` routes intake to a single-field follow-up or explicit mock tool paths. PostgreSQL checkpointing, extraction, interrupts/resume, RAG, real tools, and full Tier 0 nodes remain planned. |
+| Agent trace | **FOUNDATION** | `tracing/repository.py`, `api/routes/agent.py`, `agent/workflow.py`, `agent_runs` and `agent_steps` models/migration | SQL repository writes run/step status, safe inputs/outputs, source metadata, timings, and classified failures. Status/trace/SSE APIs exist and contact values are redacted. Development-database integration and frontend rendering remain planned. |
 | LangSmith | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md` | Optional developer debugging only. It does not replace the application-owned judge trace and must not receive secrets or unnecessary farmer data. |
 | bdapps | **DEFERRED** | `pending_confirmations` and `payment_transactions` models/migration, `docs/09_API_CONTRACT.md` | Persistence is only a safe future boundary. No quote, confirmation, debit, provider call, or payment endpoint exists. |
 | Disease detection | **DEFERRED** | `docs/17_TIER1_TIER2_BACKLOG.md` | Pest/disease risk is Tier 1; image disease detection is Tier 2. No model, upload route, image store, or UI exists. |
@@ -117,9 +118,12 @@ contains no HNSW index, and has explicit table downgrades.
 |---|---|---|
 | `GET /health` | **COMPLETE** | Process liveness only. |
 | `GET /ready` | **COMPLETE** | Bounded database and extension readiness with safe statuses. |
-| `/api/v1` router boundary | **FOUNDATION** | Empty reserved router in `api/router.py`. |
+| `/api/v1` router boundary | **FOUNDATION** | Agent routes are registered in `api/router.py`; other Tier 0 route groups remain planned. |
 | Conversations and farm profile routes | **PLANNED** | Contract only in `docs/09_API_CONTRACT.md`. |
-| Agent run, status, and SSE routes | **PLANNED** | Contract only; no LangGraph runtime exists. |
+| `POST /api/v1/agent/runs` | **FOUNDATION** | Creates a queued `agent_runs` record using the existing PostgreSQL schema. Requires an existing conversation ID. |
+| `GET /api/v1/agent/runs/{run_id}` | **FOUNDATION** | Returns safe run status/output/error fields. |
+| `GET /api/v1/agent/runs/{run_id}/events` | **FOUNDATION** | Runs or replays the skeleton as ordered SSE; all downstream domain tools are mocks. |
+| `GET /api/v1/agent/runs/{run_id}/trace` | **FOUNDATION** | Returns safe persisted run and ordered step records. |
 | Recommendation and crop-selection routes | **PLANNED** | Contract only. |
 | Season plan, finance, source, and trace routes | **PLANNED** | Contract only. |
 | Payment quote/confirm/status routes | **DEFERRED** | Reserved until Tier 0 passes. |
@@ -136,8 +140,8 @@ contains no HNSW index, and has explicit table downgrades.
 | Neon PostgreSQL with `pgvector` | Database and vector schema **FOUNDATION** |
 | Postgres-backed LangGraph checkpoints and memory | Relational memory schema **FOUNDATION**; checkpointer **PLANNED** |
 | Deterministic weather, crop ranking, finance, and calendar tools | Tool contracts/schema boundaries **FOUNDATION**; implementations **PLANNED** |
-| Controlled LangGraph workflow | **PLANNED**; autonomous multi-agent swarm **DEFERRED** |
-| Judge-visible trace through DB, API, and UI | DB schema **FOUNDATION**; trace capture/API/UI **PLANNED** |
+| Controlled LangGraph workflow | Intake/trace skeleton **FOUNDATION**; full Tier 0 workflow **PLANNED**; autonomous multi-agent swarm **DEFERRED** |
+| Judge-visible trace through DB, API, and UI | DB capture and backend APIs **FOUNDATION**; development DB verification and UI integration **PLANNED** |
 
 ### Deferred architecture
 
