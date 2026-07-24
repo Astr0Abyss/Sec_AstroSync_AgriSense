@@ -49,8 +49,9 @@ pnpm --filter web build
 `/conversation` uses `lib/agent-api.ts` and does not import mock fixtures. It:
 
 1. creates the relational conversation shell;
-2. submits explicit structured intake;
-3. asks for one missing field at a time;
+2. submits a plain-language request plus any explicit structured intake;
+3. asks for one missing field at a time with examples and sends
+   `reply_to_field` so natural answers can be interpreted safely;
 4. consumes the real SSE stream;
 5. confirms an offered location;
 6. displays live weather, RAG citations, and three deterministic crop choices;
@@ -61,7 +62,8 @@ Production routes import no mock result data. Contract-shaped mocks live only
 under `tests/fixtures/`. The browser performs no authoritative scoring,
 calendar arithmetic, or financial calculation.
 
-The live page includes loading/working, retryable failure, low-confidence
+The live page includes loading/working, reconnectable stream failure, terminal
+start-over, low-confidence
 evidence warning, waiting-for-input, selected, and completed states. Browser
 tests verify the existing API URLs, SSE parsing, three crop cards, score
 breakdowns, finance assumptions, dated calendar activities, citations, and the
@@ -76,10 +78,13 @@ sequence as `Last-Event-ID`, and exposes connecting, streaming, reconnecting,
 waiting, completed, and failed progress states. Navigation aborts whichever
 mutation, stream, or poll is active; a late mutation resolution cannot start
 work after unmount. A failed initial run request leaves the form available to
-retry against the already-created conversation.
+retry against the already-created conversation. A terminal failed run offers a
+new clean conversation instead of replaying the same failed SSE boundary.
 
 The live conversation route stores only the current conversation/run IDs,
 explicit structured intake, and planting date in versioned `sessionStorage`.
 A same-tab page refresh restores that bounded state and reconnects to the
 existing run. Raw request text, API keys, database settings, credentials,
 trace payloads, and server secrets are not stored in the browser session.
+This same-tab recovery is active-conversation state, not reusable farmer
+memory. Cross-session memory requires a future signed-in account.

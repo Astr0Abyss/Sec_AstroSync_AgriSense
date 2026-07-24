@@ -9,9 +9,7 @@ from tests.support.local_demo_app import build_demo_app
 
 def event_names(payload: str) -> list[str]:
     return [
-        line.removeprefix("event: ")
-        for line in payload.splitlines()
-        if line.startswith("event: ")
+        line.removeprefix("event: ") for line in payload.splitlines() if line.startswith("event: ")
     ]
 
 

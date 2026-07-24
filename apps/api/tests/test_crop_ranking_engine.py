@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
 
+from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.ranking import DeterministicCropRankingEngine
 from agrisense_api.engines.repository import InMemoryCropDataRepository
 from agrisense_api.engines.schemas import (
@@ -81,3 +83,65 @@ async def test_identical_inputs_produce_identical_ranking() -> None:
     second = await engine.rank(_request())
 
     assert first == second
+
+
+@pytest.mark.asyncio
+async def test_season_incompatible_crops_are_filtered_from_ranking() -> None:
+    repository = InMemoryCropDataRepository(
+        [
+            crop_bundle("maize", season="Rabi / Kharif 1"),
+            crop_bundle("mustard", season="Rabi"),
+            crop_bundle("wheat", season="Rabi"),
+            crop_bundle("aman-rice", crop="Aman rice", season="Kharif 2"),
+        ]
+    )
+
+    result = await DeterministicCropRankingEngine(repository).rank(
+        _request().model_copy(update={"season": "winter"})
+    )
+
+    assert {crop.crop_id for crop in result.ranked_crops} == {
+        "maize",
+        "mustard",
+        "wheat",
+    }
+    assert all(crop.score_breakdown.season == Decimal("25") for crop in result.ranked_crops)
+    assert result.blocked_crops == {"aman-rice": "incompatible_season"}
+
+
+@pytest.mark.asyncio
+async def test_fewer_than_three_season_compatible_crops_blocks_ranking() -> None:
+    repository = InMemoryCropDataRepository(
+        [
+            crop_bundle("aus-rice", crop="Aus rice", season="Kharif 1"),
+            crop_bundle("maize", season="Rabi / Kharif 1"),
+            crop_bundle("aman-rice", crop="Aman rice", season="Kharif 2"),
+        ]
+    )
+
+    with pytest.raises(DeterministicEngineError) as exc_info:
+        await DeterministicCropRankingEngine(repository).rank(
+            _request().model_copy(update={"season": "Kharif-I"})
+        )
+
+    assert exc_info.value.code is EngineErrorCode.INSUFFICIENT_CANDIDATES
+    assert exc_info.value.details["requested_season"] == "Kharif-I"
+    assert exc_info.value.details["eligible_count"] == 2
+    assert exc_info.value.details["season_compatible_count"] == 2
+    assert exc_info.value.details["blocked_crops"] == ["aman-rice"]
+
+
+@pytest.mark.asyncio
+async def test_incomplete_compatible_data_is_not_reported_as_a_season_shortage() -> None:
+    incomplete = replace(crop_bundle("potato"), requirements=())
+    repository = InMemoryCropDataRepository(
+        [crop_bundle("wheat"), crop_bundle("mustard"), incomplete]
+    )
+
+    with pytest.raises(DeterministicEngineError) as exc_info:
+        await DeterministicCropRankingEngine(repository).rank(_request())
+
+    assert exc_info.value.code is EngineErrorCode.INSUFFICIENT_CANDIDATES
+    assert exc_info.value.details["eligible_count"] == 2
+    assert exc_info.value.details["season_compatible_count"] == 3
+    assert exc_info.value.details["blocked_crops"] == ["potato"]

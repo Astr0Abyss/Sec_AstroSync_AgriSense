@@ -34,6 +34,9 @@ try {
     & $PnpmCommand web:typecheck
     Assert-LastExitCode "Frontend type check"
 
+    & $PnpmCommand web:test
+    Assert-LastExitCode "Frontend tests"
+
     & $PnpmCommand web:build
     Assert-LastExitCode "Frontend build"
 }

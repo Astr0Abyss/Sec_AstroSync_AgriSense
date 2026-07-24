@@ -8,7 +8,10 @@ Use Postgres checkpoint tables created by the LangGraph Postgres checkpointer. T
 
 ### 2. Long-term farmer memory
 
-Normal relational tables store exact confirmed facts and history.
+Normal relational tables can store exact confirmed facts and history only for
+an authenticated, non-anonymous account subject. Anonymous Tier 0 users keep
+active-conversation profile/message/checkpoint state but do not write reusable
+`memory_facts` or summaries.
 
 ### 3. Agricultural RAG
 
@@ -97,7 +100,8 @@ appropriate later implementation phase with a separately reviewed migration.
 - Weather snapshots store provider, coordinates, requested variables, issued time, and relevant raw response subset.
 - Every recommendation references weather snapshot ID and retrieved source chunk IDs.
 - Every financial projection stores formulas/version and input price IDs.
-- Long-term memory facts include confirmation status, source message, and last-confirmed timestamp.
+- Account-scoped long-term memory facts include confirmation status, source
+  message, and last-confirmed timestamp.
 
 ## Indexes
 
@@ -154,21 +158,22 @@ unperformed and requires separate approval.
 
 ### Before every turn
 
-1. Load exact farm profile.
+1. Load the exact profile for the active conversation.
 2. Load LangGraph thread checkpoint.
 3. Load recent messages within token budget.
-4. Load latest conversation summary if needed.
-5. Load only relevant confirmed long-term memory facts.
+4. For an authenticated account only, load the latest summary and relevant
+   confirmed long-term memory facts.
 
 ### After every completed turn
 
 1. Save user/assistant messages.
 2. Checkpoint graph state.
-3. Upsert only explicitly confirmed facts.
-4. Periodically summarize older conversation history.
-5. Never let an unconfirmed model inference overwrite a confirmed fact.
+3. For an authenticated account only, upsert explicitly confirmed facts and
+   summarize older history.
+4. Never let an unconfirmed model inference overwrite a confirmed fact.
 
 Phase 3 implements typed repositories for versioned conversation summaries
 and confirmed facts scoped by both `user_id` and `farm_id`. Unit and Neon
 development integration tests verify isolation. LangGraph checkpointing and
-turn-level wiring remain planned.
+turn-level wiring are implemented. The runtime account gate disables those
+reusable writes for anonymous subjects until sign-up is implemented.

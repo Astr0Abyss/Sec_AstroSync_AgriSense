@@ -29,8 +29,7 @@ Recommended first review order:
 - PostgreSQL extensions `vector` and `pgcrypto`: enabled
 - Development pooled and direct database URLs: stored locally, not committed
 - OpenAI credit: planned budget of USD 100
-- NVIDIA GLM-5.2 prototype endpoint: available for development/testing
-- Gemini: optional fallback only after a real Gemini API key and quota are verified
+- OpenAI Responses API `gpt-5.6-sol`: only active Tier 0 language provider
 
 ## Architecture correction
 

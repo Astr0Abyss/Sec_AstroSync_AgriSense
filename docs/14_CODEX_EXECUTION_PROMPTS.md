@@ -131,11 +131,10 @@ Implement the complete controlled Tier 0 StateGraph using the existing repositor
 - safe trace streaming
 
 Add provider router:
-- production primary GPT-5.6 Sol through Responses API
-- development default GLM-5.2 through NVIDIA OpenAI-compatible endpoint
-- Gemini optional when enabled
+- OpenAI GPT-5.6 Sol through Responses API as the only active language provider
+- deterministic intake/final wording when OpenAI is unavailable
 
-Add step/tool/time/retry limits and classified provider fallback.
+Add step/tool/time limits and classified safe provider failure handling.
 Do not expose chain-of-thought.
 ```
 

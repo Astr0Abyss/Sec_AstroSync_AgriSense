@@ -76,6 +76,9 @@ class DemoContextRepository:
     async def persist_completed(self, state: dict[str, Any]) -> None:
         self.completed_states.append(dict(state))
 
+    async def mark_failed(self, conversation_id: UUID) -> None:
+        del conversation_id
+
 
 def build_demo_app():
     context = DemoContextRepository()

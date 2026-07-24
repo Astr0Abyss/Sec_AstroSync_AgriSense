@@ -37,9 +37,7 @@ class MemoryTraceRepository:
         return self.runs.get(run_id)
 
     async def get_latest_run(self, conversation_id: UUID) -> RunTraceRecord | None:
-        matches = [
-            run for run in self.runs.values() if run.conversation_id == conversation_id
-        ]
+        matches = [run for run in self.runs.values() if run.conversation_id == conversation_id]
         return (
             sorted(
                 matches,

@@ -69,9 +69,7 @@ async def test_bigha_and_decimal_normalize_to_acres(
     expected_acres: Decimal,
     expected_cost: Decimal,
 ) -> None:
-    engine = DeterministicFinancialEngine(
-        InMemoryCropDataRepository([crop_bundle("wheat")])
-    )
+    engine = DeterministicFinancialEngine(InMemoryCropDataRepository([crop_bundle("wheat")]))
 
     result = await engine.calculate(
         FinanceRequest(

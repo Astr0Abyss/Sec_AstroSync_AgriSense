@@ -1,6 +1,11 @@
 # Project Status and Final Architecture Decisions
 
-## Current status
+## Historical Phase 1 status (superseded)
+
+> This table records the repository's initial Phase 1 checkpoint. It is kept
+> for decision history and must not be used as current deployment status.
+> Current implementation and verification status live in `PROJECT_MINDMAP.md`
+> and `TASKS.md`.
 
 | Area | Status | Meaning |
 |---|---|---|
@@ -16,8 +21,7 @@
 | Database secrets | Ready locally | Pooled and direct URLs stored privately |
 | Database application schema | Proposed, not applied | Alembic revision `20260724_0001` awaits human review |
 | OpenAI API budget | Planned | USD 100 for production and embeddings |
-| NVIDIA GLM-5.2 | Planned | Development default, prototype endpoint |
-| Gemini fallback | Conditional | Requires Gemini API key/quota; consumer Pro subscription is separate |
+| Tier 0 language provider | Active | OpenAI Responses API `gpt-5.6-sol` only |
 | RAG corpus | Pending | Collect focused official/public documents |
 | bdapps | Pending | Implement CaaS after Tier 0 core is stable |
 
@@ -34,7 +38,7 @@ Use Neon PostgreSQL for:
 - structured application data
 - exact farmer facts
 - short-term LangGraph checkpoints
-- persistent memory
+- active-conversation state plus account-gated persistent-memory foundations
 - agent traces
 - pgvector RAG
 
@@ -46,9 +50,9 @@ Use one top-level LangGraph with specialized nodes/subgraphs. It is still a mult
 
 ### ADR-004 — Model routing
 
-- GPT-5.6 Sol: production primary planner and explainer
-- GLM-5.2: development default and emergency fallback
-- Gemini 3.5 Flash: optional stable fallback only after API access is verified
+- GPT-5.6 Sol through OpenAI Responses API: the only active Tier 0 language
+  provider
+- deterministic intake/final wording: safe behavior when OpenAI is unavailable
 - deterministic modules: calculations, scoring, dates, validation, permissions
 
 ### ADR-005 — RAG over model recall

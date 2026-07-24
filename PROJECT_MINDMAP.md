@@ -10,6 +10,9 @@ capture. The responsive Next.js conversation and trace routes complete that
 flow through the real API; production runtime paths contain no mock results.
 The Vercel frontend, HTTPS FastAPI VPS service, authorized Neon target, CORS,
 SSE proxy, and complete public farmer journey are production verified.
+The intake/season/recovery corrections described below are included in the
+verified final `main` branch. Production deployment remains unchanged until a
+separate deployment task is approved.
 
 ## Status legend
 
@@ -34,7 +37,8 @@ flowchart LR
     API --> GRAPH["Controlled LangGraph Tier 0 workflow<br/>COMPLETE backend"]
     GRAPH --> NODES["Intake, location, evidence, planning nodes<br/>COMPLETE"]
     NODES --> REGISTRY["Typed real service adapters<br/>COMPLETE"]
-    GRAPH --> MEMORY["Postgres checkpoints + farmer memory<br/>COMPLETE backend"]
+    GRAPH --> MEMORY["Postgres checkpoints + active thread<br/>COMPLETE"]
+    GRAPH --> ACCOUNT["Signed-in account memory<br/>FOUNDATION"]
     REGISTRY --> RAG["Seven-crop pgvector RAG<br/>COMPLETE"]
     API --> GEO["Nominatim location API<br/>COMPLETE"]
     API --> WEATHER["Open-Meteo weather API<br/>COMPLETE"]
@@ -77,20 +81,22 @@ verified; bdapps remains untouched.
 | Feature | Status | Current files | Actual current boundary |
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
-| Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts`, `apps/web/lib/conversation-session.ts`, `apps/web/tests/` | The live conversation route creates a thread, uses abortable mutations and SSE, polls/replays after disconnect, deduplicates canonical milestones, restores same-tab IDs and explicit intake from versioned `sessionStorage`, handles location/crop interrupts, and renders weather, three crops, score/finance assumptions, RAG citations, calendar, and trace ID. The dynamic trace route reads the persisted trace API; legacy preview URLs redirect to the real workflow. |
+| Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts`, `apps/web/lib/conversation-session.ts`, `apps/web/tests/` | The live conversation route creates a thread, accepts plain-language starts and replies, never guesses a missing farm-size unit, normalizes the backend's authoritative collected-intake snapshot, uses abortable mutations and SSE, polls/replays after disconnect, deduplicates canonical milestones, restores same-tab IDs and intake from versioned `sessionStorage`, and offers a clean start-over after terminal failure. It handles location/crop interrupts and renders weather, three crops, score/finance assumptions, RAG citations, calendar, and trace ID. Trace loading is outside the farmer-visible result path. |
 | Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` | Async runtime connection plus reviewed Phase 1 and Phase 3 revisions. The authorized production target is at `20260724_0002`; no HNSW index exists. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `schemas/agent.py`, `apps/web/lib/agent-api.ts`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Health/readiness/error contracts and all Tier 0 agent safe-output variants are typed in Pydantic/OpenAPI and mirrored by strict frontend types. Unimplemented standalone plan/recommendation routes remain explicitly planned. |
-| Memory | **COMPLETE** | `agent/checkpoint.py`, `agent/context.py`, `memory/repository.py`, `api/routes/conversations.py`, integration tests | `conversation_id` is the LangGraph `thread_id`; conversation shells, checkpoints, relational profiles, messages, summaries, and final results are persisted and Neon-tested. |
+| Active conversation memory | **COMPLETE** | `agent/checkpoint.py`, `agent/context.py`, `api/routes/conversations.py`, integration tests | `conversation_id` is the LangGraph `thread_id`; anonymous conversation/profile/message state, checkpoints, and final results support same-thread turns and same-tab restoration. |
+| Cross-session farmer memory | **FOUNDATION** | `agent/context.py`, `memory/repository.py`, account-gate tests | Relational repositories exist, but reusable `memory_facts` and summaries are written only for authenticated non-anonymous subjects. Sign-up/authentication remains deferred, so anonymous users receive no reusable cross-session memory. |
 | RAG | **COMPLETE** | `rag/`, `agent/services.py`, `db/models/crop_data.py`, Phase 3 and Tier 0 tests | Idempotent ingestion, real 1536-dimensional embeddings, typed retrieval, graph integration, citations, safe empty/low-confidence handling, and a 20-query real Neon semantic evaluation are complete. RAG remains explanation/citation-only and cannot feed finance calculations. |
-| Weather / location APIs | **COMPLETE** | standalone routes plus `agent/services.py`, `agent/workflow.py` | Standalone APIs and graph adapters use Nominatim and Open-Meteo. Ambiguous locations interrupt for confirmation; live typed values feed deterministic weather risk and are persisted as weather snapshots. |
-| Crop ranking | **COMPLETE** | `engines/ranking.py`, `agent/workflow.py`, persistence and tests | All eligible structured crops are deterministically evaluated; top-three results, breakdowns, assumptions, source IDs, and persisted recommendations are wired into the graph. Crop-specific soil mappings remain a data gap. |
+| Weather / location APIs | **COMPLETE** | standalone routes plus `agent/services.py`, `agent/workflow.py` | Standalone APIs and graph adapters use Nominatim and Open-Meteo. Ambiguous locations interrupt for confirmation; a zero-result geocode clears only the unmatched location and asks for an upazila/district correction without discarding the other intake facts. Live typed values feed deterministic weather risk and are persisted as weather snapshots. |
+| Crop ranking | **COMPLETE** | `engines/ranking.py`, `agent/workflow.py`, persistence and tests | Season-incompatible records are blocked before selection. Eligible structured crops are deterministically evaluated; top-three results, breakdowns, assumptions, source IDs, and persisted recommendations are wired into the graph. Current validated coverage provides three or more compatible crops for Rabi only; Kharif shortages produce an actionable season correction instead of a broken calendar. Crop-specific soil mappings remain a data gap. |
 | Finance | **COMPLETE** | `engines/finance.py`, `agent/workflow.py`, `agent/context.py`, Next.js workflow, tests | Decimal-only structured calculations are graph-wired, persisted, and rendered. Missing or incompatible values block calculation; the LLM and browser cannot calculate or modify outputs. |
 | Season planning | **COMPLETE** | `engines/calendar.py`, `agent/workflow.py`, `agent/context.py`, Next.js workflow, tests | Dated structured calendars are graph-wired, weather-flagged, persisted, and rendered with source IDs. |
 | Weather risk | **COMPLETE** | `engines/weather_risk.py`, `engines/schemas.py`, `tests/test_weather_risk_engine.py` | Deterministic codes cover heavy/moderate rain, irrigation reduction, fertilizer avoidance, high wind, high temperature, and stale weather data. |
 | SSE progress stream | **COMPLETE** | `api/routes/agent.py`, `agent/workflow.py`, `schemas/agent.py`, `apps/web/lib/agent-api.ts`, browser tests | One client atomically claims queued execution. Required milestones through `final_response_created` and the terminal event stream in order with strictly increasing live sequence numbers across same-run resume. Stable runs replay from the persisted live cursor and honor `Last-Event-ID`; queued/running reconnects poll instead of inventing replay state. The frontend aborts readers on replacement/unmount, polls/replays on reconnect, and semantically deduplicates milestone and trace events. |
 | Intent router | **FOUNDATION** | `agent/routing.py`, `agent/intake.py`, `tests/test_intent_routing.py` | Deterministic routing covers intake, recommendations, crop selection, season plan, and follow-up. Missing required fields always take priority. No LLM fallback is implemented. |
 | Internal Python tool registry | **COMPLETE** | `agent/services.py`, `engines/interfaces.py` | Typed in-process adapters connect the graph to real location, weather, RAG, crop, finance, and calendar services. Legacy mocks remain only for older isolated boundaries and are not used by the Tier 0 graph. |
-| LangGraph | **COMPLETE** | `agent/state.py`, `workflow.py`, `checkpoint.py`, `context.py`, `model_routing.py` | One controlled `StateGraph` implements context, structured intake, missing fields, location confirmation, weather, RAG, ranking, crop interrupt/resume, calendar, finance, explanation, and persistence using PostgreSQL checkpoints. |
+| LangGraph | **COMPLETE** | `agent/state.py`, `workflow.py`, `checkpoint.py`, `context.py`, `model_routing.py` | One controlled `StateGraph` implements context, deterministic-first structured intake, missing fields, location confirmation, weather, RAG, season-safe ranking, crop interrupt/resume, calendar, finance, explanation, and persistence using PostgreSQL checkpoints. Valid structured replies skip model work; OpenAI intake/final outages use safe deterministic responses. |
+| Language model | **COMPLETE** | `agent/model_routing.py`, `core/config.py`, `main.py`, routing tests | The active runtime uses only OpenAI Responses API `gpt-5.6-sol`, low reasoning, 1,200 output tokens, `store=false`, one 15-second attempt, and a lifespan-managed reusable HTTP client. Automated tests use fake responses. |
 | Agent trace | **COMPLETE** | `tracing/repository.py`, agent routes/workflow, `apps/web/components/chat/intake-chat.tsx`, integration tests | PostgreSQL `agent_runs`/`agent_steps` capture safe inputs/outputs, source metadata, timings, failures, provider/model/fallback metadata, and calculations; the live UI renders the sanitized persisted steps. |
 | LangSmith | **PLANNED** | `docs/01_FINAL_ARCHITECTURE.md` | Optional developer debugging only. It does not replace the application-owned judge trace and must not receive secrets or unnecessary farmer data. |
 | bdapps | **DEFERRED** | `pending_confirmations` and `payment_transactions` models/migration, `docs/09_API_CONTRACT.md` | Persistence is only a safe future boundary. No quote, confirmation, debit, provider call, or payment endpoint exists. |
@@ -108,7 +114,8 @@ development has both `20260724_0001` and `20260724_0002` applied.
 | Responsibility | Tables | Status |
 |---|---|---|
 | Identity and farm | `users`, `farms`, `farm_profiles` | **COMPLETE** for Tier 0 shell creation and profile persistence |
-| Conversation and memory | `conversations`, `messages`, `conversation_summaries`, `memory_facts`, LangGraph-managed checkpoint tables | **COMPLETE** for Tier 0 backend |
+| Active conversation | `conversations`, `messages`, farm profile records, LangGraph-managed checkpoint tables | **COMPLETE** for anonymous Tier 0 turns |
+| Account memory | `conversation_summaries`, `memory_facts` | **FOUNDATION**; writes require an authenticated non-anonymous subject |
 | RAG | `rag_documents`, `rag_chunks` with `vector(1536)` | **COMPLETE** in Neon development |
 | Structured crop source of truth | `crop_sources`, `crop_master`, `crop_requirements`, `crop_calendar`, `fertilizer_schedule`, `irrigation_schedule`, `crop_costs`, `expected_yields`, `market_price_assumptions`, `crop_financial_baselines`, `crop_validation_issues` | **COMPLETE** in Neon development |
 | Agent trace | `agent_runs`, `agent_steps` | **COMPLETE** for Tier 0 backend |
@@ -130,12 +137,12 @@ explicit downgrades.
 | Route | Status | Implementation |
 |---|---|---|
 | `GET /health` | **COMPLETE** | Process liveness only. |
-| `GET /ready` | **COMPLETE** | Bounded database and extension readiness with safe statuses. |
+| `GET /ready` | **COMPLETE** | Bounded database/extension readiness plus safe OpenAI configuration presence; no secret value is exposed. |
 | `/api/v1` router boundary | **COMPLETE** | Conversation, agent, location, and weather routes are registered in `api/router.py`. |
 | `GET /api/v1/location/search` | **COMPLETE** | Separate validated `district` and `upazila` inputs, exact Bangladesh query construction, typed confirmation candidates, cache/rate limit, attribution, and sanitized provider failures. |
 | `GET /api/v1/weather` | **COMPLETE** | Validated coordinates and 1–16 day range; Asia/Dhaka current/hourly/daily Open-Meteo data, raw units, staleness, attribution/provider metadata, and deterministic daily rain advice. |
 | `POST /api/v1/conversations` | **COMPLETE** | Creates an anonymous user, farm, blank profile, and active conversation with `thread_id = conversation_id`. |
-| `POST /api/v1/agent/runs` | **COMPLETE** | Creates a queued Tier 0 run for an existing conversation with explicit intake, optional confirmed location, and planting date. |
+| `POST /api/v1/agent/runs` | **COMPLETE** | Creates a queued Tier 0 run with explicit intake, optional `reply_to_field`, confirmed location, and planting date. Canonical season aliases are normalized and confirmed structured values cannot be overwritten by model extraction. |
 | `GET /api/v1/agent/runs/{run_id}` | **COMPLETE** | Returns safe status, results, failures, and model-routing metadata. |
 | `GET /api/v1/agent/runs/{run_id}/events` | **COMPLETE** | Atomically claims queued execution, executes/resumes the checkpointed graph as ordered SSE, or canonically replays stable persisted milestones and the authoritative terminal boundary with `Last-Event-ID` filtering. |
 | `GET /api/v1/agent/runs/{run_id}/trace` | **COMPLETE** | Returns the persisted safe run and ordered node/tool/retrieval/calculation/persistence steps. |
@@ -154,7 +161,7 @@ explicit downgrades.
 | Next.js application on Vercel | **COMPLETE** at `https://agrisense-ai-tier0.vercel.app` |
 | FastAPI application on the VPS | **COMPLETE** at `https://sec-agrisense.duckdns.org` |
 | Neon PostgreSQL with `pgvector` | Phase 3 schema, data, embeddings, and filtered retrieval **COMPLETE** in development |
-| Postgres-backed LangGraph checkpoints and memory | Checkpoints, relational memory, result persistence, resume, and Neon isolation/integration tests **COMPLETE** for backend |
+| Postgres-backed LangGraph checkpoints and memory | Anonymous same-thread checkpoints/result persistence **COMPLETE**; account-scoped reusable memory repositories **FOUNDATION** pending authentication |
 | Deterministic weather, crop ranking, finance, and calendar tools | Services, graph integration, source linkage, and persistence **COMPLETE** |
 | Controlled LangGraph workflow | Full Tier 0 backend and frontend workflow **COMPLETE**; autonomous multi-agent swarm **DEFERRED** |
 | Judge-visible trace through DB, API, and UI | DB capture, backend APIs/SSE, and live UI rendering **COMPLETE** |
@@ -165,7 +172,7 @@ explicit downgrades.
 |---|---|---|
 | Redis | **DEFERRED** | PostgreSQL owns Tier 0 checkpoints, memory, data, and RAG. |
 | MCP for internal tools | **DEFERRED** | A typed in-process Python registry is the planned boundary. |
-| Clerk / NextAuth | **DEFERRED** | Authentication is not required for the bounded Tier 0 demo flow. |
+| Clerk / NextAuth | **DEFERRED** | Authentication is not required for the bounded Tier 0 demo flow, but it is required before reusable cross-session farmer memory can be enabled. |
 | Celery / Dramatiq | **DEFERRED** | No separate background-job system is justified yet. |
 | Prometheus / Grafana | **DEFERRED** | Application logging and traces are the current observability boundary. |
 | WebSockets | **DEFERRED** | One-way workflow progress uses deployed SSE plus normal HTTP actions. |
@@ -185,14 +192,14 @@ Run commands independently and keep external/live checks opt-in. Never use
 | Models or Alembic | Backend baseline; review model/migration parity and downgrade order; `alembic history`; `alembic heads`; read-only `alembic current` against development when approved. Applying a migration requires separate approval. |
 | Next.js UI or styles | `pnpm --filter web lint`; `pnpm --filter web typecheck`; `pnpm --filter web test`; `pnpm --filter web build`; responsive/loading/unavailable visual check when UI behavior changes; for streaming/session changes, include fragmented-frame, abort cleanup, reconnect/replay, duplicate-event, failure-state, and refresh-restoration tests. |
 | Shared contracts | Backend schema tests plus frontend lint, type-check, and build; confirm FastAPI/OpenAPI remains canonical for complex contracts. |
-| Memory | Repository unit tests, user/farm isolation tests, confirmed-fact overwrite protection, summary versioning, opt-in Neon integration test, and—once implemented—LangGraph checkpoint resume. |
+| Memory | Anonymous/account gate tests, repository unit tests, user/farm isolation, confirmed-fact overwrite protection, summary versioning, opt-in Neon integration, and LangGraph checkpoint resume. Confirm anonymous flows write no reusable facts/summaries. |
 | RAG | Handoff count/null/source validation, fake 1536-dimensional embeddings in automated tests, idempotent second ingestion, pgvector cosine retrieval integration, filter/citation preservation, empty/low-confidence safety, calculator isolation, and the opt-in 20-query real semantic evaluation. |
 | Weather | Deterministic provider fixtures, timeout/retry/error classification, raw value/unit preservation, attribution, snapshot persistence, and an opt-in Open-Meteo live smoke test. |
 | Location/geocoding | Cache tests, one-request-per-second enforcement, identifying User-Agent, normalization, error handling, attribution, and an opt-in Nominatim smoke test. |
-| Crop ranking | Season, soil, water, budget, weather-risk, source linkage, score-component, top-three, and deterministic-ordering unit tests. |
+| Crop ranking | Canonical season aliases, incompatible-season filtering, insufficient-candidate recovery, soil, water, budget, weather-risk, source linkage, score-component, top-three, and deterministic-ordering tests. |
 | Finance | Area scaling, price edits, validation, Decimal precision, low/base/high consistency, ROI, break-even, missing input, and unit-conversion tests. |
 | Season planning | Sowing anchor, offsets, dependencies, date shifts, invalid windows, weather constraints, source linkage, and deterministic ordering tests. |
-| LangGraph | Missing-field behavior, no-tool follow-up path, tool routing, crop-selection interrupt/resume, atomic execution/resume claims, idempotent duplicate and stale-input rejection, retry/step/tool limits, failure paths, checkpoint resume, disconnect persistence, and full Tier 0 end-to-end tests. |
+| LangGraph | Vague extraction, typed-reply model bypass, explicit-field merge protection, OpenAI outage follow-up/final fallback, missing-field behavior, no-tool follow-up, season correction, tool routing, crop-selection interrupt/resume, atomic claims, duplicate/stale-input rejection, limits, failure marking, checkpoint resume, disconnect persistence, and full Tier 0 end-to-end tests. |
 | Agent trace | Event-to-action correspondence, sanitized inputs/outputs, no chain-of-thought/secrets/private data, timing/status capture, API retrieval, SSE ordering and uniqueness across resume, canonical replay/terminal behavior, and frontend rendering tests. |
 | bdapps | Only after Tier 0 approval: confirmation gate, permission denial, idempotency, retry safety, amount validation, sanitized receipt, sandbox-only provider tests, and proof that no debit occurs without explicit approval. |
 | Disease detection | Only after backlog approval: file/type/size validation, privacy and retention tests, labeled evaluation data, confidence/uncertainty behavior, agronomist escalation, adversarial image tests, and no unsupported diagnosis. |

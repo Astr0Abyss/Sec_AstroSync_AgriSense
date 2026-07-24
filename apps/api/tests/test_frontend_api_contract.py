@@ -9,9 +9,7 @@ def test_agent_safe_output_openapi_exposes_typed_tier0_variants() -> None:
     schemas = app.openapi()["components"]["schemas"]
     safe_output = schemas["AgentRunView"]["properties"]["safe_output"]
     variant_names = {
-        item["$ref"].rsplit("/", maxsplit=1)[-1]
-        for item in safe_output["anyOf"]
-        if "$ref" in item
+        item["$ref"].rsplit("/", maxsplit=1)[-1] for item in safe_output["anyOf"] if "$ref" in item
     }
 
     assert {

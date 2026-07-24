@@ -48,6 +48,8 @@ describe("Tier 0 API client", () => {
       "Need a crop",
       { location: "Rangpur" },
       "2026-11-15",
+      undefined,
+      "farm_size",
     );
     await confirmLocation(conversationId, {
       display_name: "Rangpur, Bangladesh",
@@ -64,6 +66,13 @@ describe("Tier 0 API client", () => {
       `${API_BASE_URL}/api/v1/conversations/conversation-1/confirm-location`,
       `${API_BASE_URL}/api/v1/conversations/conversation-1/select-crop`,
     ]);
+    expect(
+      JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)),
+    ).toMatchObject({
+      conversation_id: "conversation-1",
+      message: "Need a crop",
+      reply_to_field: "farm_size",
+    });
     const requestBodies = fetchMock.mock.calls
       .map(([, init]) => String(init?.body || ""))
       .join(" ");

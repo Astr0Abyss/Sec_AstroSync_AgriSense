@@ -11,7 +11,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from agrisense_api.core.config import Settings
-from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.intake import FarmerIntake, RequiredIntakeField
 
 OutputModelT = TypeVar("OutputModelT", bound=BaseModel)
 
@@ -41,17 +41,14 @@ class AllModelProvidersFailed(RuntimeError):
     def __init__(self) -> None:
         super().__init__("All configured model providers failed.")
         self.code = "all_model_providers_failed"
-        self.safe_message = (
-            "The explanation service is temporarily unavailable. "
-            "No recommendation values were changed."
-        )
+        self.safe_message = "The OpenAI language service is temporarily unavailable."
 
 
 class IntakeExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     intake: FarmerIntake = Field(default_factory=FarmerIntake)
-    explicit_fields: list[str] = Field(default_factory=list)
+    explicit_fields: list[RequiredIntakeField] = Field(default_factory=list)
 
 
 class FinalExplanation(BaseModel):
@@ -105,7 +102,7 @@ class StructuredModelProvider(Protocol):
 
 
 class HttpStructuredModelProvider:
-    """Bounded JSON-schema adapter for OpenAI, NVIDIA-compatible, or Gemini APIs."""
+    """Bounded JSON-schema adapter for the OpenAI Responses API."""
 
     def __init__(
         self,
@@ -114,15 +111,14 @@ class HttpStructuredModelProvider:
         model: str,
         api_key: SecretStr,
         base_url: str,
-        api_style: str,
         timeout_seconds: float,
     ) -> None:
         self.name = name
         self.model = model
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
-        self._api_style = api_style
         self._timeout_seconds = timeout_seconds
+        self._client: httpx.AsyncClient | None = None
 
     async def generate_json(
         self,
@@ -132,13 +128,12 @@ class HttpStructuredModelProvider:
         json_schema: dict[str, Any],
     ) -> tuple[dict[str, Any], int | None, int | None]:
         try:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
-                response = await self._request(
-                    client,
-                    prompt=prompt,
-                    schema_name=schema_name,
-                    json_schema=json_schema,
-                )
+            response = await self._request(
+                self._http_client(),
+                prompt=prompt,
+                schema_name=schema_name,
+                json_schema=json_schema,
+            )
         except (httpx.TimeoutException, TimeoutError):
             raise ModelProviderError(
                 ModelFailureCode.TIMEOUT,
@@ -187,6 +182,23 @@ class HttpStructuredModelProvider:
                 retryable=True,
             ) from None
 
+    def _http_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = httpx.AsyncClient(
+                timeout=self._timeout_seconds,
+                limits=httpx.Limits(
+                    max_connections=20,
+                    max_keepalive_connections=10,
+                    keepalive_expiry=30,
+                ),
+            )
+        return self._client
+
+    async def aclose(self) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
     async def _request(
         self,
         client: httpx.AsyncClient,
@@ -197,76 +209,42 @@ class HttpStructuredModelProvider:
     ) -> httpx.Response:
         key = self._api_key.get_secret_value()
         strict_schema = _strict_json_schema(json_schema)
-        if self._api_style == "responses":
-            return await client.post(
-                f"{self._base_url}/responses",
-                headers={"Authorization": f"Bearer {key}"},
-                json={
-                    "model": self.model,
-                    "input": prompt,
-                    "reasoning": {"effort": "medium"},
-                    "max_output_tokens": 2500,
-                    "text": {
-                        "format": {
-                            "type": "json_schema",
-                            "name": schema_name,
-                            "schema": strict_schema,
-                            "strict": True,
-                        }
-                    },
-                },
-            )
-        if self._api_style == "gemini":
-            return await client.post(
-                f"{self._base_url}/models/{self.model}:generateContent",
-                params={"key": key},
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {
-                        "responseMimeType": "application/json",
-                        "responseJsonSchema": json_schema,
-                    },
-                },
-            )
         return await client.post(
-            f"{self._base_url}/chat/completions",
+            f"{self._base_url}/responses",
             headers={"Authorization": f"Bearer {key}"},
             json={
                 "model": self.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "temperature": 0,
-                "max_tokens": 2500,
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
+                "input": prompt,
+                "reasoning": {"effort": "low"},
+                "max_output_tokens": 1200,
+                "store": False,
+                "text": {
+                    "format": {
+                        "type": "json_schema",
                         "name": schema_name,
-                        "strict": True,
                         "schema": strict_schema,
+                        "strict": True,
                     },
                 },
             },
         )
 
     def _response_content(self, body: dict[str, Any]) -> object:
-        if self._api_style == "responses":
-            if isinstance(body.get("output_text"), str):
-                return body["output_text"]
-            output = body.get("output")
-            if not isinstance(output, list):
-                raise KeyError("output")
-            for item in output:
-                if not isinstance(item, dict):
-                    continue
-                content = item.get("content")
-                if not isinstance(content, list):
-                    continue
-                for block in content:
-                    if isinstance(block, dict) and isinstance(block.get("text"), str):
-                        return block["text"]
-            raise KeyError("output_text")
-        if self._api_style == "gemini":
-            return body["candidates"][0]["content"]["parts"][0]["text"]
-        return body["choices"][0]["message"]["content"]
+        if isinstance(body.get("output_text"), str):
+            return body["output_text"]
+        output = body.get("output")
+        if not isinstance(output, list):
+            raise KeyError("output")
+        for item in output:
+            if not isinstance(item, dict):
+                continue
+            content = item.get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if isinstance(block, dict) and isinstance(block.get("text"), str):
+                    return block["text"]
+        raise KeyError("output_text")
 
 
 class ModelRouter:
@@ -343,43 +321,31 @@ class ModelRouter:
                     break
         raise AllModelProvidersFailed()
 
+    async def aclose(self) -> None:
+        for provider in self._providers.values():
+            close = getattr(provider, "aclose", None)
+            if close is not None:
+                await close()
+
 
 def build_model_router(settings: Settings) -> ModelRouter:
     providers: dict[str, StructuredModelProvider] = {}
+    bounded_timeout = min(settings.agent_model_timeout_seconds, 15.0)
     if settings.openai_api_key is not None:
         providers["openai"] = HttpStructuredModelProvider(
             name="openai",
             model=settings.openai_primary_model,
             api_key=settings.openai_api_key,
             base_url=settings.openai_base_url,
-            api_style="responses",
-            timeout_seconds=settings.agent_model_timeout_seconds,
-        )
-    if settings.nvidia_api_key is not None:
-        providers["nvidia"] = HttpStructuredModelProvider(
-            name="nvidia",
-            model=settings.nvidia_model,
-            api_key=settings.nvidia_api_key,
-            base_url=settings.nvidia_base_url,
-            api_style="chat",
-            timeout_seconds=settings.agent_model_timeout_seconds,
-        )
-    if settings.gemini_api_key is not None:
-        providers["gemini"] = HttpStructuredModelProvider(
-            name="gemini",
-            model=settings.gemini_backup_model,
-            api_key=settings.gemini_api_key,
-            base_url="https://generativelanguage.googleapis.com/v1beta",
-            api_style="gemini",
-            timeout_seconds=settings.agent_model_timeout_seconds,
+            timeout_seconds=bounded_timeout,
         )
     return ModelRouter(
         providers=providers,
-        intake_provider=settings.agent_intake_provider,
-        final_provider=settings.agent_final_provider,
-        fallback_provider=settings.agent_fallback_provider,
-        timeout_seconds=settings.agent_model_timeout_seconds,
-        max_attempts=settings.agent_model_max_attempts,
+        intake_provider="openai",
+        final_provider="openai",
+        fallback_provider="openai",
+        timeout_seconds=bounded_timeout,
+        max_attempts=1,
     )
 
 

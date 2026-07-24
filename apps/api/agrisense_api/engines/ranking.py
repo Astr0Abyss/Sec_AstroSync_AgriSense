@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from decimal import ROUND_HALF_UP, Decimal
 
 from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
@@ -18,6 +17,7 @@ from agrisense_api.engines.schemas import (
     WeatherRiskRequest,
 )
 from agrisense_api.engines.weather_risk import DeterministicWeatherRiskEngine
+from agrisense_api.schemas.intake import season_matches
 
 SCORE = Decimal("0.01")
 
@@ -34,17 +34,6 @@ def _component(value: Decimal, maximum: Decimal) -> Decimal:
         SCORE,
         rounding=ROUND_HALF_UP,
     )
-
-
-def _normalize_season(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
-
-
-def _season_matches(crop_season: str, requested: str) -> bool:
-    requested_normalized = _normalize_season(requested)
-    return requested_normalized in {
-        _normalize_season(part) for part in re.split(r"[/,]", crop_season)
-    }
 
 
 def _required_requirement(
@@ -137,6 +126,9 @@ class DeterministicCropRankingEngine:
 
     async def rank(self, request: CropRankingRequest) -> CropRankingResponse:
         crops = await self._repository.list_active_crops()
+        season_compatible_count = sum(
+            season_matches(crop.primary_season, request.season) for crop in crops
+        )
         weather_risks = self._weather_risk_engine.evaluate(
             WeatherRiskRequest(weather=request.weather)
         )
@@ -152,8 +144,13 @@ class DeterministicCropRankingEngine:
         if len(candidates) < 3:
             raise DeterministicEngineError(
                 code=EngineErrorCode.INSUFFICIENT_CANDIDATES,
-                message="Fewer than three crops have complete compatible structured records.",
-                details={"eligible_count": len(candidates), "blocked_crops": sorted(blocked)},
+                message=("Fewer than three crops have complete records for the requested season."),
+                details={
+                    "requested_season": request.season,
+                    "eligible_count": len(candidates),
+                    "season_compatible_count": season_compatible_count,
+                    "blocked_crops": sorted(blocked),
+                },
             )
 
         candidates.sort(key=lambda item: (-item.suitability_score, item.crop_id))
@@ -171,6 +168,16 @@ class DeterministicCropRankingEngine:
         request: CropRankingRequest,
         risk_codes: list[WeatherRiskCode],
     ) -> RankedCrop:
+        if not season_matches(crop.primary_season, request.season):
+            raise DeterministicEngineError(
+                code=EngineErrorCode.INCOMPATIBLE_SEASON,
+                message="The crop does not match the requested structured season.",
+                details={
+                    "crop_id": crop.crop_id,
+                    "crop_season": crop.primary_season,
+                    "requested_season": request.season,
+                },
+            )
         finance = calculate_finance(
             crop,
             FinanceRequest(
@@ -199,9 +206,7 @@ class DeterministicCropRankingEngine:
                 details={"crop_id": crop.crop_id},
             )
 
-        season_score = (
-            Decimal("25") if _season_matches(crop.primary_season, request.season) else Decimal("0")
-        )
+        season_score = Decimal("25")
         soil_score = Decimal("5")
         water_score = _water_score(
             request.water_availability,
@@ -284,9 +289,6 @@ class DeterministicCropRankingEngine:
             "Live forecast rain informs near-term risk but is not extrapolated to seasonal supply.",
             *weather_assumptions,
         ]
-        if season_score == 0:
-            assumptions.append("The requested season does not match the crop's structured season.")
-
         return RankedCrop(
             rank=1,
             crop_id=crop.crop_id,

@@ -10,10 +10,12 @@
     "dev": "pnpm --filter @agrisense/web dev",
     "lint": "pnpm --filter @agrisense/web lint",
     "typecheck": "pnpm --filter @agrisense/web typecheck",
+    "test": "pnpm --filter @agrisense/web test",
     "build": "pnpm --filter @agrisense/web build",
     "web:dev": "pnpm --filter @agrisense/web dev",
     "web:lint": "pnpm --filter @agrisense/web lint",
     "web:typecheck": "pnpm --filter @agrisense/web typecheck",
+    "web:test": "pnpm --filter @agrisense/web test",
     "web:build": "pnpm --filter @agrisense/web build"
   },
   "devDependencies": {

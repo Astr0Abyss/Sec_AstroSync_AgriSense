@@ -37,6 +37,7 @@ async def test_ready_is_safe_when_database_is_not_configured(client: AsyncClient
             "database": "not_configured",
             "vector": "not_checked",
             "pgcrypto": "not_checked",
+            "openai": "not_configured",
         },
     }
     assert "url" not in response.text.lower()
@@ -104,7 +105,13 @@ class _Database:
 async def _client_with_extensions(
     extensions: list[str],
 ) -> AsyncIterator[tuple[AsyncClient, _Database]]:
-    app = create_app(Settings(app_env="test", database_url=None))
+    app = create_app(
+        Settings(
+            app_env="test",
+            database_url=None,
+            openai_api_key="test-only-placeholder",
+        )
+    )
     database = _Database(extensions)
     app.state.database = database
     transport = ASGITransport(app=app)
@@ -127,6 +134,7 @@ async def test_ready_checks_select_and_required_extensions() -> None:
         "database": "ok",
         "vector": "ok",
         "pgcrypto": "ok",
+        "openai": "ok",
     }
     assert any("SELECT 1" in statement for statement in database.engine.connection.statements)
     assert any("pg_extension" in statement for statement in database.engine.connection.statements)

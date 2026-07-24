@@ -24,10 +24,12 @@ def test_follow_up_asks_only_for_highest_priority_missing_field() -> None:
         target_season="Rabi",
     )
     missing = detect_missing_fields(intake)
+    question = build_targeted_follow_up(missing)
 
     assert missing == ["budget"]
-    assert build_targeted_follow_up(missing) == "What budget in BDT do you have for this season?"
-    assert "location" not in build_targeted_follow_up(missing).lower()
+    assert question == ("What budget in BDT do you have (for example, 75,000 or one lakh)?")
+    assert question is not None
+    assert "location" not in question.lower()
 
 
 def test_complete_intake_has_no_missing_fields() -> None:

@@ -27,7 +27,7 @@ from agrisense_api.rag.embeddings import OpenAIEmbeddingProvider
 from agrisense_api.rag.retrieval import PgvectorRetriever
 from agrisense_api.rag.schemas import RagRetrievalQuery, RagRetrievalResult
 from agrisense_api.schemas.agent import ConfirmedLocation
-from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.intake import FarmerIntake, season_matches
 from agrisense_api.schemas.location import LocationCandidate, LocationSearchInput
 from agrisense_api.schemas.weather import WeatherRequest, WeatherResult
 from agrisense_api.services.location import LocationSearchService
@@ -214,15 +214,14 @@ class RealAgentServices:
         crop = await self._crop_repository.get_crop(crop_id)
         if crop is None:
             raise AgentServiceError("crop_not_found", "The selected crop was not found.")
-        normalized_season = _normalize(season)
         planting_types = {"sowing", "planting", "transplanting", "nursery_sowing"}
         rows = [
             row
             for row in crop.calendar
             if row.activity_type in planting_types
             and (
-                normalized_season in _normalize(row.season or "")
-                or normalized_season in _normalize(row.activity)
+                (row.season is not None and season_matches(row.season, season))
+                or _normalize(season) in _normalize(row.activity)
             )
             and row.start_month_day is not None
         ]

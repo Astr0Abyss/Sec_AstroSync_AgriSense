@@ -1,92 +1,62 @@
-# Model Routing and Cost Controls
+# Model Routing, Latency, and Cost Controls
 
-## Production primary
+## Active Tier 0 language provider
 
 ```text
 gpt-5.6-sol
 ```
 
-Use through the OpenAI Responses API with:
+The active runtime uses only the OpenAI Responses API for language tasks. It
+does not route Tier 0 language requests to NVIDIA or Gemini.
 
-- reasoning effort: medium initially
-- structured outputs for intake and routing
-- tool/function calls through validated backend adapters
-- output limit around 2,500 tokens for the final farmer response
+OpenAI is used for:
 
-GPT-5.6 Sol should be used for:
+- extracting structured facts from an initial vague message;
+- interpreting a colloquial answer when deterministic parsing cannot safely
+  normalize it; and
+- explaining immutable deterministic results in farmer-friendly language.
 
-- structured intake extraction when rules alone are insufficient
-- planning/routing
-- targeted follow-up wording
-- evidence synthesis
-- final explanation
+OpenAI does not calculate crop scores, dates, finance values, or RAG
+similarity.
 
-It should not perform financial arithmetic or final crop scoring.
+## Deterministic-first latency policy
 
-## Development default
+- Skip the model when validated structured input already supplies the answer.
+- Ask missing-field questions with deterministic wording.
+- Use `reasoning.effort = low`.
+- Limit structured output to 1,200 tokens.
+- Set `store = false` on Responses API requests.
+- Make one bounded attempt with a 15-second model timeout.
+- Reuse one pooled HTTP client across requests.
+- Keep the full graph bounded to 75 seconds.
+- Fetch the trace outside the farmer-visible result critical path.
 
-```text
-z-ai/glm-5.2
-https://integrate.api.nvidia.com/v1
-```
+## Safe OpenAI failure behavior
 
-Use GLM-5.2 for repeated development tests and prompt iteration to protect the OpenAI budget. Treat NVIDIA's endpoint as a prototype service, not the sole judging dependency.
+There is no alternate language-provider fallback.
 
-## Optional fallback
+- During intake, keep every confirmed value and ask the next deterministic
+  missing-field question with an example.
+- After ranking, calendar, and finance complete, return the verified
+  structured results with deterministic summary text and an explanation
+  warning.
+- Never retry a terminal failed graph by replaying its old SSE stream. A
+  farmer may start a clean conversation, while ordinary stream disconnects
+  reconnect to the existing run.
 
-```text
-gemini-3.5-flash
-```
+Missing farmer information, insufficient RAG evidence, weather failure,
+structured-data incompatibility, validation failure, and safety limits are
+application states. They do not trigger another language model.
 
-A Gemini consumer/Pro subscription does not automatically supply Gemini API quota. Enable this provider only after a Gemini API key works in a real test and applicable billing/quota is understood.
+## Cost controls
 
-## Fallback order
-
-Production recommended:
-
-```text
-OpenAI GPT-5.6 Sol
-  -> Gemini 3.5 Flash if API-enabled
-  -> NVIDIA GLM-5.2 emergency
-```
-
-If Gemini API is not enabled:
-
-```text
-OpenAI GPT-5.6 Sol
-  -> NVIDIA GLM-5.2
-```
-
-## Valid fallback triggers
-
-- provider timeout
-- HTTP 429/rate limit
-- provider 5xx/service unavailable
-- connection failure
-- malformed provider response after one schema-repair attempt
-
-## Invalid fallback triggers
-
-- farmer information is missing
-- RAG evidence is insufficient
-- weather provider failed
-- validation failed
-- crop scoring produced no eligible candidates
-- payment confirmation is missing
-- agent reached a safety limit
-
-These require application handling, not another model.
-
-## OpenAI budget controls
-
-- Create a project-scoped key.
-- Set spend alerts/cap around the allocated USD 100.
-- Never use Sol for embeddings or deterministic operations.
-- Cache stable prompt prefixes where supported.
+- Use a project-scoped OpenAI key and configure provider-side spend controls.
+- Never send a model request for deterministic arithmetic or field detection.
 - Keep RAG context small and relevant.
-- Store concise conversation summaries instead of replaying unlimited history.
-- Track model, input/output token usage, and estimated cost per agent run.
-- Use GLM for development load tests.
+- Record model, latency, and token usage when available in the safe trace.
+- Use fake structured model responses in automated tests.
+- Never expose a key, authorization header, prompt containing a secret, or
+  provider response with private data.
 
 ## Embeddings
 
@@ -95,4 +65,6 @@ text-embedding-3-large
 1536 dimensions
 ```
 
-The initial focused corpus makes embedding cost small relative to generation. Do not change the embedding model or dimension without re-embedding the complete corpus.
+The approved crop corpus keeps the existing embedding model and dimension.
+Changing either requires re-embedding the complete corpus. Embeddings are
+separate from the Tier 0 language-routing policy.

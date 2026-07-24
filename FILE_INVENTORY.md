@@ -3,7 +3,9 @@
 This inventory lists the intentional, non-ignored repository files through the
 Phase 3 RAG/memory foundation, location/weather APIs, deterministic engines,
 the Tier 0 LangGraph pipeline, the integrated Next.js workflow, and the
-production deployment artifacts.
+production deployment artifacts. It also includes the final-main
+intake/season/recovery and anonymous-memory resilience corrections and their
+focused regression tests.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -121,6 +123,7 @@ through `.gitignore`.
 - `apps/api/tests/test_frontend_api_contract.py`
 - `apps/api/tests/test_config.py`
 - `apps/api/tests/test_conversations.py`
+- `apps/api/tests/test_conversation_context.py`
 - `apps/api/tests/test_crop_ranking_engine.py`
 - `apps/api/tests/test_cors.py`
 - `apps/api/tests/test_database_url.py`
@@ -128,6 +131,7 @@ through `.gitignore`.
 - `apps/api/tests/test_financial_engine.py`
 - `apps/api/tests/test_health.py`
 - `apps/api/tests/test_intake.py`
+- `apps/api/tests/test_intake_schema.py`
 - `apps/api/tests/test_intent_routing.py`
 - `apps/api/tests/test_location.py`
 - `apps/api/tests/test_local_tier0_e2e.py`

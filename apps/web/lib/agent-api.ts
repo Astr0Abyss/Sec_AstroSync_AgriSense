@@ -54,6 +54,13 @@ export type ProgressEventType =
   | "run.failed";
 
 export type ApiDecimal = string | number;
+export type IntakeField =
+  | "location"
+  | "farm_size"
+  | "soil_type"
+  | "water_availability"
+  | "budget"
+  | "target_season";
 
 export interface FarmSizeInput {
   value: ApiDecimal;
@@ -61,12 +68,12 @@ export interface FarmSizeInput {
 }
 
 export interface FarmerIntake {
-  location?: string;
-  farm_size?: FarmSizeInput;
-  soil_type?: string;
-  water_availability?: string;
-  budget?: ApiDecimal;
-  target_season?: string;
+  location?: string | null;
+  farm_size?: FarmSizeInput | null;
+  soil_type?: string | null;
+  water_availability?: string | null;
+  budget?: ApiDecimal | null;
+  target_season?: "Rabi" | "Kharif 1" | "Kharif 2" | null;
 }
 
 export interface LocationCandidate {
@@ -182,13 +189,15 @@ export type EmptyAgentSafeOutput = Record<string, never>;
 export interface IntakeFollowUpSafeOutput {
   message: string;
   missing_fields: string[];
-  requested_field: string | null;
+  requested_field: IntakeField | null;
+  collected_intake?: FarmerIntake;
 }
 
 export interface LocationConfirmationSafeOutput {
   type: "location_confirmation";
   message: string;
   candidates: LocationCandidate[];
+  collected_intake?: FarmerIntake;
 }
 
 export interface CropSelectionSafeOutput {
@@ -198,6 +207,7 @@ export interface CropSelectionSafeOutput {
   weather: WeatherEvidence;
   citations: AgentCitation[];
   evidence_warning: string | null;
+  collected_intake?: FarmerIntake;
 }
 
 export interface CropRankingResponse {
@@ -218,12 +228,14 @@ export interface CompletedAgentSafeOutput {
   weather: WeatherEvidence;
   citations: AgentCitation[];
   source_ids: string[];
+  collected_intake?: FarmerIntake;
 }
 
 export interface FailedAgentSafeOutput {
   message: string;
   retryable: boolean;
   error_code: string;
+  collected_intake?: FarmerIntake;
 }
 
 export type AgentSafeOutput =
@@ -332,6 +344,7 @@ export function createAgentRun(
   intake: FarmerIntake,
   plantingDate: string,
   signal?: AbortSignal,
+  replyToField?: IntakeField,
 ): Promise<AcceptedRun> {
   return requestJson<AcceptedRun>("/api/v1/agent/runs", {
     method: "POST",
@@ -341,6 +354,7 @@ export function createAgentRun(
       language: "en",
       intake,
       planting_date: plantingDate || undefined,
+      reply_to_field: replyToField,
     }),
     signal,
   });

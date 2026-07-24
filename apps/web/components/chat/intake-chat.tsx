@@ -12,6 +12,7 @@ import {
   type CropSelectionSafeOutput,
   type FarmerIntake,
   type FinanceProjection,
+  type IntakeField,
   type LocationCandidate,
   type LocationConfirmationSafeOutput,
   type ProgressEvent,
@@ -30,6 +31,7 @@ import {
   waitForAgentRun,
 } from "@/lib/agent-api";
 import {
+  clearTier0Session,
   loadTier0Session,
   saveTier0Session,
 } from "@/lib/conversation-session";
@@ -40,13 +42,28 @@ type Message = {
   body: string;
 };
 
-const fieldLabels: Record<string, string> = {
+const fieldLabels: Record<IntakeField, string> = {
   location: "Location",
   farm_size: "Farm size",
   soil_type: "Soil type",
   water_availability: "Water availability",
   budget: "Budget (BDT)",
   target_season: "Target season",
+};
+
+const fieldPlaceholders: Record<IntakeField, string> = {
+  location: "For example: Mithapukur, Rangpur",
+  farm_size: "For example: around two bigha",
+  soil_type: "For example: loam or clay",
+  water_availability: "For example: shallow pump irrigation is available",
+  budget: "For example: one lakh taka",
+  target_season: "For example: Rabi, winter, Aman, or Aus",
+};
+
+const welcomeMessage: Message = {
+  id: "welcome",
+  sender: "advisor",
+  body: "Tell me anything you know about your farm. Plain language is fine; I will ask for only one missing detail at a time.",
 };
 
 const milestones = [
@@ -158,7 +175,7 @@ function isCompletedOutput(
 
 function answerIntoIntake(
   current: FarmerIntake,
-  field: string,
+  field: IntakeField,
   answer: string,
 ): FarmerIntake {
   const value = answer.trim();
@@ -167,12 +184,12 @@ function answerIntoIntake(
   }
   if (field === "farm_size") {
     const match = value.match(
-      /^(\d+(?:\.\d+)?)\s*(acre|acres|hectare|hectares|bigha|decimal|decimals)?$/i,
+      /^(\d+(?:\.\d+)?)\s*(acre|acres|hectare|hectares|bigha|decimal|decimals)$/i,
     );
     if (!match) {
-      throw new Error("Use a value and unit, for example: 2 acres.");
+      return current;
     }
-    const rawUnit = (match[2] || "acre").toLowerCase().replace(/s$/, "");
+    const rawUnit = match[2].toLowerCase().replace(/s$/, "");
     return {
       ...current,
       farm_size: {
@@ -182,19 +199,76 @@ function answerIntoIntake(
     };
   }
   if (field === "budget") {
-    const amount = Number(value.replaceAll(",", ""));
-    if (!Number.isFinite(amount) || amount < 0) {
-      throw new Error("Enter a non-negative budget in BDT.");
+    const normalized = value.toLowerCase().replaceAll(",", "");
+    const numericMatch = normalized.match(
+      /^(\d+(?:\.\d+)?)\s*(?:bdt|taka|tk|lakh|lac)?$/,
+    );
+    if (!numericMatch) {
+      return current;
     }
+    const amount =
+      Number(numericMatch[1]) *
+      (/\b(?:lakh|lac)\b/.test(normalized) ? 100_000 : 1);
     return { ...current, budget: amount };
   }
-  if (field === "location") return { ...current, location: value };
-  if (field === "soil_type") return { ...current, soil_type: value };
-  if (field === "water_availability") {
-    return { ...current, water_availability: value };
+  // Free-text location, soil, and water replies need structured extraction.
+  // Keeping them absent here lets the backend validate the explicit answer
+  // without the browser guessing that nuanced text is already canonical.
+  if (
+    field === "location" ||
+    field === "soil_type" ||
+    field === "water_availability"
+  ) {
+    return current;
   }
-  if (field === "target_season") return { ...current, target_season: value };
+  if (field === "target_season") {
+    const normalized = value.toLowerCase().replace(/[_-]+/g, " ").trim();
+    if (
+      normalized.includes("kharif 2") ||
+      normalized.includes("kharif ii") ||
+      normalized.includes("aman") ||
+      (normalized.includes("monsoon") &&
+        !normalized.includes("pre monsoon")) ||
+      normalized.includes("rainy")
+    ) {
+      return { ...current, target_season: "Kharif 2" };
+    }
+    if (
+      normalized.includes("kharif 1") ||
+      normalized.includes("kharif i") ||
+      normalized.includes("aus") ||
+      normalized.includes("pre monsoon")
+    ) {
+      return { ...current, target_season: "Kharif 1" };
+    }
+    if (
+      normalized.includes("rabi") ||
+      normalized.includes("winter") ||
+      normalized.includes("dry season") ||
+      normalized.includes("boro")
+    ) {
+      return { ...current, target_season: "Rabi" };
+    }
+    return current;
+  }
   return current;
+}
+
+function normalizeCollectedIntake(collected: FarmerIntake): FarmerIntake {
+  const normalized: FarmerIntake = {};
+  if (collected.location) normalized.location = collected.location;
+  if (collected.farm_size) normalized.farm_size = collected.farm_size;
+  if (collected.soil_type) normalized.soil_type = collected.soil_type;
+  if (collected.water_availability) {
+    normalized.water_availability = collected.water_availability;
+  }
+  if (collected.budget !== undefined && collected.budget !== null) {
+    normalized.budget = collected.budget;
+  }
+  if (collected.target_season) {
+    normalized.target_season = collected.target_season;
+  }
+  return normalized;
 }
 
 export function IntakeChat() {
@@ -204,14 +278,8 @@ export function IntakeChat() {
   const [plantingDate, setPlantingDate] = useState("");
   const [request, setRequest] = useState("");
   const [draft, setDraft] = useState("");
-  const [requestedField, setRequestedField] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: "welcome",
-      sender: "advisor",
-      body: "Tell me what you know about your farm. I will ask for one missing fact at a time.",
-    },
-  ]);
+  const [requestedField, setRequestedField] = useState<IntakeField | null>(null);
+  const [messages, setMessages] = useState<Message[]>([welcomeMessage]);
   const [events, setEvents] = useState<ProgressEvent[]>([]);
   const [run, setRun] = useState<AgentRun | null>(null);
   const [trace, setTrace] = useState<AgentTrace | null>(null);
@@ -220,6 +288,7 @@ export function IntakeChat() {
   const [sessionReady, setSessionReady] = useState(false);
   const [streamState, setStreamState] = useState<StreamState>("idle");
   const activeStream = useRef<AbortController | null>(null);
+  const activeTrace = useRef<AbortController | null>(null);
   const cropSelectionInFlight = useRef<string | null>(null);
 
   const output = run?.safe_output;
@@ -242,6 +311,9 @@ export function IntakeChat() {
 
   const handleRunMessage = useCallback((currentRun: AgentRun) => {
     const safe = currentRun.safe_output;
+    if ("collected_intake" in safe && safe.collected_intake) {
+      setIntake(normalizeCollectedIntake(safe.collected_intake));
+    }
     if ("message" in safe && safe.message) {
       setMessages((current) => {
         const boundary = "type" in safe ? safe.type : currentRun.status;
@@ -264,6 +336,26 @@ export function IntakeChat() {
     );
     setStreamState(streamStateForRun(currentRun));
     setError(runErrorMessage(currentRun));
+  }, []);
+
+  const refreshTrace = useCallback((traceRunId: string) => {
+    activeTrace.current?.abort();
+    const controller = new AbortController();
+    activeTrace.current = controller;
+    void getAgentTrace(traceRunId, controller.signal)
+      .then((currentTrace) => {
+        if (!controller.signal.aborted) {
+          setTrace(currentTrace);
+        }
+      })
+      .catch(() => {
+        // Trace loading must not block the farmer-visible result.
+      })
+      .finally(() => {
+        if (activeTrace.current === controller) {
+          activeTrace.current = null;
+        }
+      });
   }, []);
 
   useEffect(() => {
@@ -321,8 +413,8 @@ export function IntakeChat() {
           currentRun = await getAgentRun(stored.run_id!, controller.signal);
         }
         setRun(currentRun);
-        setTrace(await getAgentTrace(stored.run_id!, controller.signal));
         handleRunMessage(currentRun);
+        refreshTrace(stored.run_id!);
       } catch (caught) {
         if (!isAbortError(caught)) {
           setError(
@@ -346,11 +438,17 @@ export function IntakeChat() {
       controller.abort();
       activeStream.current?.abort();
       activeStream.current = null;
+      activeTrace.current?.abort();
+      activeTrace.current = null;
     };
-  }, [handleRunMessage]);
+  }, [handleRunMessage, refreshTrace]);
 
   useEffect(() => {
     if (!sessionReady) {
+      return;
+    }
+    if (!conversationId && !runId) {
+      clearTier0Session();
       return;
     }
     saveTier0Session({
@@ -422,8 +520,8 @@ export function IntakeChat() {
         currentRun = await getAgentRun(accepted.run_id, controller.signal);
       }
       setRun(currentRun);
-      setTrace(await getAgentTrace(accepted.run_id, controller.signal));
       handleRunMessage(currentRun);
+      refreshTrace(accepted.run_id);
       return currentRun;
     } finally {
       if (activeStream.current === controller) {
@@ -434,12 +532,18 @@ export function IntakeChat() {
 
   function beginActionRequest(): AbortController {
     activeStream.current?.abort();
+    activeTrace.current?.abort();
+    activeTrace.current = null;
     const controller = new AbortController();
     activeStream.current = controller;
     return controller;
   }
 
-  async function beginOrContinue(message: string, nextIntake: FarmerIntake) {
+  async function beginOrContinue(
+    message: string,
+    nextIntake: FarmerIntake,
+    replyToField?: IntakeField,
+  ) {
     const actionController = beginActionRequest();
     setBusy(true);
     setError(null);
@@ -454,6 +558,7 @@ export function IntakeChat() {
         nextIntake,
         plantingDate,
         actionController.signal,
+        replyToField,
       );
       if (actionController.signal.aborted) return;
       await consumeAccepted(accepted);
@@ -495,7 +600,7 @@ export function IntakeChat() {
         ...current,
         { id: `farmer:${Date.now()}`, sender: "farmer", body: answer },
       ]);
-      await beginOrContinue(answer, nextIntake);
+      await beginOrContinue(answer, nextIntake, requestedField);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Check this value.");
     }
@@ -593,6 +698,32 @@ export function IntakeChat() {
     }
   }
 
+  function startOver() {
+    activeStream.current?.abort();
+    activeStream.current = null;
+    activeTrace.current?.abort();
+    activeTrace.current = null;
+    cropSelectionInFlight.current = null;
+    clearTier0Session();
+    setConversationId(null);
+    setRunId(null);
+    setIntake({});
+    setPlantingDate("");
+    setRequest("");
+    setDraft("");
+    setRequestedField(null);
+    setMessages([welcomeMessage]);
+    setEvents([]);
+    setRun(null);
+    setTrace(null);
+    setBusy(false);
+    setError(null);
+    setStreamState("idle");
+  }
+
+  const terminalFailure =
+    run?.status === "failed" || run?.status === "cancelled";
+
   return (
     <div className="tier0-flow">
       <div className="intake-layout">
@@ -612,6 +743,16 @@ export function IntakeChat() {
               <Link className="conversation-id" href={`/traces/${runId}`}>
                 TRACE · {runId}
               </Link>
+            ) : null}
+            {conversationId ? (
+              <button
+                className="secondary-button"
+                disabled={busy}
+                onClick={startOver}
+                type="button"
+              >
+                Start over
+              </button>
             ) : null}
           </div>
 
@@ -636,9 +777,14 @@ export function IntakeChat() {
               <textarea
                 id="farm-request"
                 onChange={(event) => setRequest(event.target.value)}
+                placeholder="Example: I have some land near Rangpur and want a profitable winter crop."
                 rows={3}
                 value={request}
               />
+              <p>
+                Start with whatever you know. You can also fill any details below;
+                AgriSense will ask only for the rest.
+              </p>
               <div className="starter-fields">
                 <label>
                   Location
@@ -649,6 +795,7 @@ export function IntakeChat() {
                         location: event.target.value || undefined,
                       }))
                     }
+                    placeholder="Village/upazila, district"
                     value={intake.location || ""}
                   />
                 </label>
@@ -700,18 +847,25 @@ export function IntakeChat() {
                 </label>
                 <label>
                   Target season
-                  <input
+                  <select
                     onChange={(event) =>
                       setIntake((current) => ({
                         ...current,
-                        target_season: event.target.value || undefined,
+                        target_season:
+                          (event.target.value as FarmerIntake["target_season"]) ||
+                          undefined,
                       }))
                     }
                     value={intake.target_season || ""}
-                  />
+                  >
+                    <option value="">Choose a season</option>
+                    <option value="Rabi">Rabi / winter (full crop coverage)</option>
+                    <option value="Kharif 1">Kharif 1 / Aus</option>
+                    <option value="Kharif 2">Kharif 2 / Aman</option>
+                  </select>
                 </label>
                 <label>
-                  Planting date
+                  Planting date (optional)
                   <input
                     onChange={(event) => setPlantingDate(event.target.value)}
                     type="date"
@@ -719,6 +873,10 @@ export function IntakeChat() {
                   />
                 </label>
               </div>
+              <p>
+                Leave the planting date blank to use the next validated planting
+                window for the selected crop and season.
+              </p>
               <button className="primary-button" disabled={busy} type="submit">
                 {busy ? "Starting…" : "Start real advice"}
               </button>
@@ -733,13 +891,7 @@ export function IntakeChat() {
                   autoFocus
                   id="farmer-reply"
                   onChange={(event) => setDraft(event.target.value)}
-                  placeholder={
-                    requestedField === "farm_size"
-                      ? "For example: 2 acres"
-                      : requestedField === "budget"
-                        ? "For example: 75000"
-                        : "Enter the requested detail"
-                  }
+                  placeholder={fieldPlaceholders[requestedField]}
                   rows={2}
                   value={draft}
                 />
@@ -762,9 +914,13 @@ export function IntakeChat() {
           {error ? (
             <div className="runtime-error" role="alert">
               <p>{error}</p>
-              {runId ? (
+              {terminalFailure ? (
+                <button className="secondary-button" onClick={startOver} type="button">
+                  Start a new plan
+                </button>
+              ) : runId ? (
                 <button className="secondary-button" onClick={retryStream} type="button">
-                  Retry safely
+                  Reconnect progress
                 </button>
               ) : null}
             </div>
@@ -774,7 +930,7 @@ export function IntakeChat() {
         <aside className="profile-card" aria-labelledby="profile-heading">
           <div className="profile-card__heading">
             <div>
-              <p className="eyebrow">Persistent farm profile</p>
+              <p className="eyebrow">Current conversation details</p>
               <h2 id="profile-heading">{confirmedFields} of 6 supplied</h2>
             </div>
             <span className="progress-ring">{Math.round((confirmedFields / 6) * 100)}%</span>
@@ -800,6 +956,10 @@ export function IntakeChat() {
               );
             })}
           </dl>
+          <p>
+            Anonymous details stay with this browser conversation. Reusable
+            cross-session memory will require sign-in.
+          </p>
         </aside>
       </div>
 

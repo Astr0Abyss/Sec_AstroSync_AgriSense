@@ -13,8 +13,8 @@ Production: https://sec-agrisense.duckdns.org
 - Python 3.12 or newer
 - A pooled Neon PostgreSQL URL in `DATABASE_URL` for runtime traffic
 - `vector` and `pgcrypto` installed in the selected Neon database
-- An OpenAI key for real `text-embedding-3-large` ingestion and retrieval
-- At least the configured intake/final model providers and fallback provider
+- An OpenAI key for GPT-5.6 Sol language tasks and real
+  `text-embedding-3-large` ingestion/retrieval
 - Internet access for optional live Nominatim and Open-Meteo requests
 
 Settings prioritize process environment variables and also support an ignored
@@ -44,7 +44,8 @@ Run the API on the prepared local/VPS binding:
 The routes are:
 
 - `GET /health`: process liveness only; no dependency calls
-- `GET /ready`: bounded `SELECT 1`, `vector`, and `pgcrypto` checks
+- `GET /ready`: bounded `SELECT 1`, `vector`, `pgcrypto`, and OpenAI
+  configuration-presence checks
 - `GET /api/v1/location/search`: Bangladesh-only candidates from separate
   `district` and `upazila` query fields
 - `GET /api/v1/weather`: Asia/Dhaka current, hourly, and daily forecasts for
@@ -64,11 +65,18 @@ The agent routes require the application migrations and official LangGraph
 PostgreSQL checkpoint tables. The conversation route creates the required
 relational shell without a schema change. Opening the SSE route executes a
 queued run. Incomplete intake asks one question for the
-highest-priority missing field. Complete intake confirms location, fetches
+highest-priority missing field. A typed structured answer skips model work;
+otherwise GPT-5.6 Sol extracts only explicitly stated missing values. Common
+lakh/bigha and Rabi/Kharif aliases are normalized. Complete intake confirms location, fetches
 weather and evidence, ranks three crops, then interrupts for the farmer's crop
 selection. The selection route queues `Command(resume=...)`; reopening the same
 run stream continues the same `conversation_id` thread through calendar,
 finance, explanation, and persistence.
+
+Season-incompatible crops are never exposed for selection. The current
+validated data has at least three compatible records for Rabi. If another
+season has fewer than three, the graph asks for a supported season correction
+instead of failing later in the calendar.
 
 Queued stream execution and waiting-run resume are claimed atomically. A
 second concurrent stream connection replays state instead of executing the
@@ -96,13 +104,14 @@ reads/writes use pooled `DATABASE_URL`. The setup creates only the official
 LangGraph-managed checkpoint tables and is verified against Neon development;
 it does not run Alembic or alter application tables.
 
-Model routing is environment configured. Intake uses
-`AGENT_INTAKE_PROVIDER`, final explanation uses `AGENT_FINAL_PROVIDER`, and
-valid transient provider failures may use `AGENT_FALLBACK_PROVIDER`. Each
-provider call has a bounded timeout and at most one retry. Structured Pydantic
-outputs are required. All-provider failure returns a safe classified result.
-The final model receives immutable deterministic outputs and cannot call or
-replace the scoring, finance, or date engines.
+The active language runtime uses only OpenAI Responses API `gpt-5.6-sol`.
+Requests use low reasoning, strict structured Pydantic output, a 1,200-token
+limit, `store=false`, one 15-second attempt, and a lifespan-managed reusable
+HTTP client. Intake skips OpenAI when validated structured input is sufficient.
+An OpenAI intake outage returns the next deterministic targeted question; a
+final-explanation outage returns the complete verified plan with deterministic
+summary text. The model receives immutable outputs and cannot call or replace
+the scoring, finance, or date engines.
 
 OpenAI-compatible strict schemas are normalized before transport: every object
 property is required while optional values remain nullable, defaults and
@@ -186,8 +195,10 @@ The season-calendar engine uses structured planting windows, maturity ranges,
 fertilizer totals, and irrigation offsets. The preparation lead time and
 season-total fertilizer planning anchor are explicit deterministic assumptions.
 All four engines are wired into the LangGraph backend. Recommendation,
-weather-snapshot, season-plan/activity, finance, memory, and trace records are
-persisted after a successful resumed run. The Next.js conversation page uses
+weather-snapshot, season-plan/activity, finance, active-conversation, and trace
+records are persisted after a successful resumed run. Reusable memory facts
+and summaries are written only for authenticated non-anonymous subjects; the
+anonymous Tier 0 route does not create cross-session memory. The Next.js conversation page uses
 the live run/SSE/location/crop/trace contracts and renders every Tier 0 result.
 
 ## Database conventions

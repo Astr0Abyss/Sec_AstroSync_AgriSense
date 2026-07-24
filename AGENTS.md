@@ -75,15 +75,14 @@ owner file, or required verification changes.
 - Neon PostgreSQL
 - `pgvector` for agricultural RAG
 - PostgreSQL checkpointer for LangGraph short-term/thread memory
-- Relational tables for exact farmer facts and long-term memory
+- Relational tables for exact signed-in farmer facts and account-scoped
+  long-term memory; anonymous farmers retain only their active conversation
 - No Redis, FAISS, Chroma, or SQLite in Tier 0
 
 ### Models
 
-- Production primary: `gpt-5.6-sol` through OpenAI Responses API
-- Development default: `z-ai/glm-5.2` through NVIDIA NIM prototype endpoint
-- Optional production fallback: `gemini-3.5-flash`, only when a Gemini API key and quota are verified
-- Emergency fallback: GLM-5.2
+- Language provider: `gpt-5.6-sol` through the OpenAI Responses API
+- No NVIDIA or Gemini language-provider fallback in the active Tier 0 runtime
 - Embeddings: `text-embedding-3-large`, 1536 dimensions
 
 ### External tools
@@ -117,7 +116,7 @@ Required:
 - Explainability
 - Real RAG retrieval
 - Visible agent trace
-- Memory across turns; persistent farmer profile across sessions
+- Memory across turns in the active conversation
 
 Deferred until Tier 0 passes:
 
@@ -169,7 +168,10 @@ Use LangGraph PostgreSQL checkpointing with `thread_id = conversation_id` for:
 
 ### Long-term farmer memory
 
-Use normal relational tables for:
+Cross-session long-term memory is account-scoped and requires an authenticated
+non-anonymous subject. Until sign-up/authentication exists, do not write
+anonymous `memory_facts` or conversation summaries. Signed-in memory may use
+normal relational tables for:
 
 - location and coordinates
 - farm size and unit
@@ -188,13 +190,19 @@ Use `rag_documents` and `rag_chunks` with vectors and complete source metadata. 
 
 ## Model routing rules
 
-- Use GPT-5.6 Sol for the final production planner/explainer.
-- Start with `reasoning.effort = medium`.
-- Keep output limits small and structured.
-- Use GLM-5.2 for repeated development tests to protect OpenAI credit.
-- Fall back only for provider timeout, rate limit, or service outage.
-- Do not fall back for missing farmer information, invalid tool input, failed validation, missing payment confirmation, or unavailable source data.
-- Record provider, model, latency, token usage when available, and fallback reason in every agent run.
+- Use GPT-5.6 Sol through the OpenAI Responses API for language understanding
+  and final explanation.
+- Use low reasoning effort, strict structured output, a small output limit, one
+  bounded attempt, and a reusable HTTP connection.
+- Skip the model when validated structured intake already supplies the answer.
+- If OpenAI is unavailable during intake, ask the next deterministic
+  missing-field question. If it is unavailable after calculations, return the
+  verified structured result with deterministic fallback wording.
+- Do not substitute another provider for missing farmer information, invalid
+  tool input, failed validation, missing payment confirmation, or unavailable
+  source data.
+- Record provider, model, latency, and token usage when available in every
+  agent run.
 
 ## Tool contract
 

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from agrisense_api.agent.model_routing import build_model_router
 from agrisense_api.api.router import api_router
 from agrisense_api.api.routes.health import router as health_router
 from agrisense_api.core.config import Settings, get_settings
@@ -21,11 +22,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configure_logging(application_settings.log_level)
     database = DatabaseManager(application_settings)
     location_search_service = LocationSearchService(application_settings)
+    model_router = build_model_router(application_settings)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        await database.dispose()
+        try:
+            yield
+        finally:
+            try:
+                await model_router.aclose()
+            finally:
+                await database.dispose()
 
     application = FastAPI(
         title=application_settings.app_name,
@@ -35,6 +42,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = application_settings
     application.state.database = database
     application.state.location_search_service = location_search_service
+    application.state.model_router = model_router
 
     register_error_handlers(application)
     application.include_router(health_router)

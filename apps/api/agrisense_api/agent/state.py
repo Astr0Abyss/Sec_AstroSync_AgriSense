@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
+from agrisense_api.schemas.intake import RequiredIntakeField
+
 
 class AgriSenseState(TypedDict, total=False):
     """Serializable state persisted by LangGraph under the conversation thread."""
@@ -13,6 +15,8 @@ class AgriSenseState(TypedDict, total=False):
     message: str
     language: str
     intake: dict[str, Any]
+    reply_to_field: RequiredIntakeField | None
+    intake_warning: str | None
     memory_summary: str | None
     missing_fields: list[str]
     follow_up_question: str | None

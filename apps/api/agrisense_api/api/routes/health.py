@@ -77,7 +77,7 @@ async def _database_checks(
     summary="Dependency readiness",
 )
 async def ready(request: Request, response: Response) -> ReadinessResponse:
-    """Check runtime database access and required PostgreSQL extensions."""
+    """Check database/extensions and required OpenAI language configuration."""
     settings = request.app.state.settings
     database: DatabaseManager = request.app.state.database
 
@@ -95,6 +95,11 @@ async def ready(request: Request, response: Response) -> ReadinessResponse:
         "database": database_status,
         "vector": vector_status,
         "pgcrypto": pgcrypto_status,
+        "openai": (
+            ReadinessCheckStatus.OK
+            if settings.openai_api_key is not None
+            else ReadinessCheckStatus.NOT_CONFIGURED
+        ),
     }
     is_ready = all(value is ReadinessCheckStatus.OK for value in checks.values())
     if not is_ready:

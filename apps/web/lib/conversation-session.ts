@@ -40,6 +40,16 @@ export function saveTier0Session(
   }
 }
 
+export function clearTier0Session(
+  storage: Storage = window.sessionStorage,
+): void {
+  try {
+    storage.removeItem(TIER0_SESSION_KEY);
+  } catch {
+    // Private browsing or a storage policy may disable session persistence.
+  }
+}
+
 function isSession(value: unknown): value is Tier0ConversationSession {
   if (!value || typeof value !== "object") {
     return false;

@@ -8,10 +8,15 @@
 - field correction
 - unit normalization
 - invalid/ambiguous values
+- colloquial lakh/bigha and Bangladesh season aliases
+- structured follow-up model bypass
+- explicit-field merge protection
+- OpenAI-outage deterministic follow-up
 
 ### Crop scoring
 
-- season mismatch penalty
+- season-incompatible crop filtering
+- fewer-than-three compatible candidate recovery
 - soil compatibility
 - water constraint
 - budget feasibility
@@ -34,10 +39,9 @@ See `08_FINANCIAL_ENGINE_SPEC.md`.
 - Neon pooled runtime connection
 - direct migration/ingestion connection
 - LangGraph checkpoint resume
-- long-term profile persistence across new conversation
-- OpenAI structured response
-- NVIDIA GLM response
-- Gemini response only when enabled
+- anonymous same-thread persistence and reusable-memory write denial
+- authenticated account-memory isolation
+- OpenAI structured response and bounded deterministic fallback
 - Open-Meteo fixture and live smoke test
 - Nominatim cache/rate-limit behavior
 - pgvector insertion and cosine retrieval
@@ -50,8 +54,11 @@ See `08_FINANCIAL_ENGINE_SPEC.md`.
 4. Crop selection resumes the same graph thread.
 5. Failed weather call produces a clear failure/fallback path, not invented forecast.
 6. Insufficient RAG evidence produces an evidence warning.
-7. Reopening the farm avoids repeating confirmed information.
-8. Trace matches actual tools and calculations.
+7. Reopening the same active conversation avoids repeating confirmed
+   information; anonymous cross-session memory remains disabled.
+8. A terminal failed run starts a clean conversation rather than replaying the
+   same failure.
+9. Trace matches actual tools and calculations.
 
 ## RAG evaluation
 
@@ -65,16 +72,13 @@ At least 20 curated questions with expected source section/page. Track:
 
 ## Model-provider benchmark
 
-Run the same representative tool-routing prompts through:
-
-- GPT-5.6 Sol
-- GLM-5.2
-- Gemini 3.5 Flash when API-enabled
+Run representative structured-intake and explanation prompts through GPT-5.6
+Sol. Automated suites use fake OpenAI responses and separately test the
+deterministic failure path.
 
 Compare:
 
 - structured output validity
-- tool selection
 - argument accuracy
 - Bengali/English comprehension
 - latency

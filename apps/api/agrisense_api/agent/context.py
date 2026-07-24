@@ -20,6 +20,7 @@ from agrisense_api.db.models.entities import (
     Message,
     SeasonActivity,
     SeasonPlan,
+    User,
     WeatherSnapshot,
 )
 from agrisense_api.engines.schemas import (
@@ -29,7 +30,12 @@ from agrisense_api.engines.schemas import (
 )
 from agrisense_api.memory.repository import SqlMemoryRepository
 from agrisense_api.schemas.agent import ConfirmedLocation
-from agrisense_api.schemas.intake import FarmerIntake, FarmSize
+from agrisense_api.schemas.intake import (
+    FarmerIntake,
+    FarmSize,
+    TargetSeason,
+    normalize_target_season,
+)
 from agrisense_api.schemas.weather import WeatherResult
 
 
@@ -41,6 +47,7 @@ class ConversationContext:
     intake: FarmerIntake
     summary: str | None = None
     confirmed_location: ConfirmedLocation | None = None
+    long_term_memory_enabled: bool = False
 
 
 class ConversationContextRepository(Protocol):
@@ -49,6 +56,22 @@ class ConversationContextRepository(Protocol):
     async def persist_waiting(self, state: AgriSenseState) -> None: ...
 
     async def persist_completed(self, state: AgriSenseState) -> None: ...
+
+    async def mark_failed(self, conversation_id: UUID) -> None: ...
+
+
+def long_term_memory_enabled(external_subject: str | None) -> bool:
+    """Enable reusable farmer memory only for a non-anonymous account subject."""
+    return bool(external_subject and not external_subject.casefold().startswith("anonymous:"))
+
+
+def _stored_target_season(value: str | None) -> TargetSeason | None:
+    if value is None:
+        return None
+    try:
+        return normalize_target_season(value)
+    except ValueError:
+        return None
 
 
 class SqlConversationContextRepository:
@@ -63,16 +86,22 @@ class SqlConversationContextRepository:
         if conversation is None:
             raise LookupError("Conversation not found")
         farm = await self._session.get(Farm, conversation.farm_id)
-        if farm is None:
-            raise LookupError("Farm not found")
+        user = await self._session.get(User, conversation.user_id)
+        if farm is None or user is None:
+            raise LookupError("Conversation owner or farm not found")
+        memory_enabled = long_term_memory_enabled(user.external_subject)
         profile = await self._session.scalar(
             select(FarmProfile).where(FarmProfile.farm_id == farm.id)
         )
-        latest_summary = await self._session.scalar(
-            select(ConversationSummary)
-            .where(ConversationSummary.conversation_id == conversation_id)
-            .order_by(ConversationSummary.version.desc())
-            .limit(1)
+        latest_summary = (
+            await self._session.scalar(
+                select(ConversationSummary)
+                .where(ConversationSummary.conversation_id == conversation_id)
+                .order_by(ConversationSummary.version.desc())
+                .limit(1)
+            )
+            if memory_enabled
+            else None
         )
         intake = FarmerIntake(
             location=farm.location_text,
@@ -91,7 +120,9 @@ class SqlConversationContextRepository:
             soil_type=profile.soil_type if profile is not None else None,
             water_availability=profile.water_availability if profile is not None else None,
             budget=profile.budget_bdt if profile is not None else None,
-            target_season=profile.target_season if profile is not None else None,
+            target_season=(
+                _stored_target_season(profile.target_season) if profile is not None else None
+            ),
         )
         confirmed_location = (
             ConfirmedLocation(
@@ -110,6 +141,7 @@ class SqlConversationContextRepository:
             intake=intake,
             summary=latest_summary.summary if latest_summary is not None else None,
             confirmed_location=confirmed_location,
+            long_term_memory_enabled=memory_enabled,
         )
 
     async def persist_waiting(self, state: AgriSenseState) -> None:
@@ -134,6 +166,15 @@ class SqlConversationContextRepository:
             await self._session.rollback()
             raise
 
+    async def mark_failed(self, conversation_id: UUID) -> None:
+        conversation = await self._session.get(Conversation, conversation_id)
+        if conversation is None:
+            return
+        conversation.status = "failed"
+        conversation.current_stage = "failed"
+        conversation.last_activity_at = datetime.now(UTC)
+        await self._session.commit()
+
     async def _persist_profile_and_messages(
         self,
         state: AgriSenseState,
@@ -145,8 +186,10 @@ class SqlConversationContextRepository:
         farm_id = UUID(state["farm_id"])
         conversation = await self._session.get(Conversation, conversation_id)
         farm = await self._session.get(Farm, farm_id)
-        if conversation is None or farm is None:
+        user = await self._session.get(User, user_id)
+        if conversation is None or farm is None or user is None:
             raise LookupError("Conversation context not found")
+        memory_enabled = long_term_memory_enabled(user.external_subject)
         intake = FarmerIntake.model_validate(state["intake"])
         profile = await self._session.scalar(
             select(FarmProfile).where(FarmProfile.farm_id == farm_id)
@@ -221,8 +264,10 @@ class SqlConversationContextRepository:
                 )
             )
 
-        for key, value in intake.model_dump(mode="json").items():
-            if value is not None:
+        if memory_enabled:
+            for key, value in intake.model_dump(mode="json").items():
+                if value is None:
+                    continue
                 await self._memory.upsert_confirmed_fact(
                     user_id=user_id,
                     farm_id=farm_id,
@@ -230,7 +275,7 @@ class SqlConversationContextRepository:
                     value={"value": value},
                     value_text=str(value),
                 )
-        if completed:
+        if completed and memory_enabled:
             await self._memory.upsert_confirmed_fact(
                 user_id=user_id,
                 farm_id=farm_id,
@@ -408,6 +453,7 @@ class InMemoryConversationContextRepository:
         self.context = context
         self.waiting_states: list[AgriSenseState] = []
         self.completed_states: list[AgriSenseState] = []
+        self.failed_conversations: list[UUID] = []
 
     async def load(self, conversation_id: UUID) -> ConversationContext:
         if conversation_id != self.context.conversation_id:
@@ -419,3 +465,6 @@ class InMemoryConversationContextRepository:
 
     async def persist_completed(self, state: AgriSenseState) -> None:
         self.completed_states.append(cast(AgriSenseState, dict(state)))
+
+    async def mark_failed(self, conversation_id: UUID) -> None:
+        self.failed_conversations.append(conversation_id)

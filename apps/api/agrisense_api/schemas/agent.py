@@ -16,7 +16,7 @@ from agrisense_api.engines.schemas import (
     WeatherObservation,
 )
 from agrisense_api.schemas.common import APIModel
-from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.intake import FarmerIntake, RequiredIntakeField
 from agrisense_api.schemas.location import LocationCandidate
 
 
@@ -53,6 +53,7 @@ class AgentRunCreate(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     language: str = Field(default="en", min_length=2, max_length=16)
     intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    reply_to_field: RequiredIntakeField | None = None
     confirmed_location: ConfirmedLocation | None = None
     planting_date: date | None = None
 
@@ -92,12 +93,14 @@ class IntakeFollowUpSafeOutput(APIModel):
     message: str
     missing_fields: list[str]
     requested_field: str | None
+    collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
 
 
 class LocationConfirmationSafeOutput(APIModel):
     type: Literal["location_confirmation"]
     message: str
     candidates: list[LocationCandidate]
+    collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
 
 
 class CropSelectionSafeOutput(APIModel):
@@ -107,6 +110,7 @@ class CropSelectionSafeOutput(APIModel):
     weather: WeatherObservation
     citations: list[AgentCitation]
     evidence_warning: str | None = None
+    collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
 
 
 class CompletedAgentSafeOutput(APIModel):
@@ -120,12 +124,14 @@ class CompletedAgentSafeOutput(APIModel):
     weather: WeatherObservation
     citations: list[AgentCitation]
     source_ids: list[str]
+    collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
 
 
 class FailedAgentSafeOutput(APIModel):
     message: str
     retryable: bool
     error_code: str
+    collected_intake: FarmerIntake = Field(default_factory=FarmerIntake)
 
 
 AgentSafeOutput = (

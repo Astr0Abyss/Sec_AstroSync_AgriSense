@@ -15,6 +15,8 @@ class AgriSenseState(TypedDict, total=False):
     message: str
     language: str
     intake: dict
+    reply_to_field: str | None
+    intake_warning: str | None
     memory_summary: str | None
     missing_fields: list[str]
     confirmed_location: dict
@@ -44,7 +46,7 @@ PostgreSQL checkpointer.
 
 ```mermaid
 flowchart TD
-    S([START]) --> LC[Load conversation + long-term farm context]
+    S([START]) --> LC[Load conversation + account memory when authenticated]
     LC --> EI[Extract and normalize farmer input]
     EI --> DM[Detect missing required fields]
     DM -->|Missing| FQ[Generate one targeted follow-up]
@@ -64,7 +66,7 @@ flowchart TD
     RET2 --> SP[Build dated season plan]
     SP --> FP[Calculate financial projection]
     FP --> EX[Generate cited explanation]
-    EX --> MEM[Persist profile, plan, summaries, trace]
+    EX --> MEM[Persist thread/results/trace; account memory only when authenticated]
     MEM --> FINAL[Return final plan]
     FINAL --> END([END])
 ```
@@ -73,17 +75,22 @@ flowchart TD
 
 ### `load_context`
 
-- Load exact conversation, farm, profile, and latest summary from relational tables.
+- Load exact conversation, farm, and profile from relational tables.
+- Load a reusable summary only for a signed-in, non-anonymous account subject.
 - LangGraph loads the current graph checkpoint by `conversation_id`.
 - Load compact recent messages and summary.
 - Do not embed or semantically infer exact required fields.
 
 ### `extract_intake`
 
-- Use the configured lightweight provider and `IntakeExtraction` structured output.
-- Merge only non-null explicit values; supplied/confirmed values take precedence.
-- Record confidence and source message.
-- Normalize units but preserve original text.
+- Skip model work when validated structured intake is complete or a typed
+  follow-up has already supplied its requested value.
+- Otherwise use OpenAI GPT-5.6 Sol with `IntakeExtraction` structured output.
+- Merge only fields listed in `explicit_fields`, only into still-missing
+  values; supplied/confirmed values always take precedence.
+- Normalize lakh/bigha and canonical Bangladesh season aliases.
+- If OpenAI is temporarily unavailable, preserve current input and ask the
+  next deterministic targeted question rather than failing the run.
 
 ### `detect_missing`
 
@@ -123,6 +130,10 @@ flowchart TD
 - Deterministic scoring.
 - Uses source-backed crop reference data, weather, water, budget, and soil compatibility.
 - Returns transparent score components.
+- Filters season-incompatible records before exposing selectable crops.
+- If fewer than three compatible structured records exist, clears only the
+  season field and asks the farmer to choose a supported season; no
+  incompatible crop proceeds to the calendar.
 
 ### `request_crop_selection`
 
@@ -147,18 +158,21 @@ flowchart TD
 
 ### `explain`
 
-- The strongest environment-configured provider converts immutable structured
-  results into farmer-friendly language.
+- OpenAI GPT-5.6 Sol converts immutable structured results into
+  farmer-friendly language.
 - Must cite source IDs and mention relevant weather/calculations.
 - The prompt explicitly forbids calculation or modification of scores, money,
   quantities, dates, and source IDs.
+- If OpenAI is unavailable here, the graph returns the complete verified
+  results with concise deterministic wording and a visible warning.
 
 ### `persist`
 
-- Upsert confirmed farm facts.
-- Store user/assistant messages, summary, weather snapshot, three
+- Persist active conversation messages/profile state, weather snapshot, three
   recommendations, selected plan/activities, finance projection, and safe
   model metadata.
+- Write reusable `memory_facts` and summaries only for authenticated,
+  non-anonymous subjects. Anonymous state remains scoped to its conversation.
 - `agent_runs` and `agent_steps` persist status, node/tool/calculation/
   retrieval/persistence records, durations, classified failures, and sources.
 
@@ -170,23 +184,27 @@ flowchart TD
   runtime checkpoint traffic uses pooled `DATABASE_URL`.
 - Checkpointer tables are LangGraph-managed and do not require an application
   Alembic revision.
-- Use a persistent store or project repositories for cross-thread long-term memory.
+- Cross-thread long-term memory is account-gated and deferred until sign-up is
+  implemented. Anonymous conversations never write reusable memory facts or
+  summaries.
 - Encrypt checkpoint serialization if time permits and the key is configured.
 
 ## Limits
 
 - Maximum graph steps per invocation: 20
 - Maximum external tool calls: 10
-- One provider retry for transient failure
+- One OpenAI attempt per language task
+- OpenAI request timeout: 15 seconds
 - Per-tool timeout: 20 seconds
-- Total request timeout: 120 seconds
+- Total graph timeout: 75 seconds
 - No parallel side-effecting calls
 
-All limits are environment-configured within hard Pydantic bounds. Model
-fallback is valid only for timeout, rate limit, connection/service failure, or
-malformed structured output. Missing intake, low RAG confidence, weather
-failure, deterministic validation failure, and safety limits never trigger a
-different model provider.
+All limits are environment-configured within hard Pydantic bounds. The active
+runtime has no alternate language provider. OpenAI timeout, rate limit,
+connection/service failure, or malformed structured output uses the safe
+deterministic intake/final-response fallback. Missing intake, low RAG
+confidence, weather failure, deterministic validation failure, and safety
+limits never trigger another model call.
 
 ## SSE milestones
 

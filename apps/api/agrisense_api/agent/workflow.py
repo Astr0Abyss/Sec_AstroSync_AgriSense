@@ -27,7 +27,7 @@ from agrisense_api.agent.services import (
     weather_observation,
 )
 from agrisense_api.agent.state import AgriSenseState
-from agrisense_api.engines.errors import DeterministicEngineError
+from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.schemas import (
     CalendarResult,
     CropRankingResponse,
@@ -42,7 +42,11 @@ from agrisense_api.schemas.agent import (
     ProgressEvent,
     ProgressEventType,
 )
-from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.intake import (
+    REQUIRED_INTAKE_FIELDS,
+    FarmerIntake,
+    RequiredIntakeField,
+)
 from agrisense_api.tracing.repository import TraceRepository
 
 EventSink = Callable[[ProgressEvent], Awaitable[None]]
@@ -235,13 +239,21 @@ class Tier0Workflow:
             {
                 "await_location_confirmation": "await_location_confirmation",
                 "fetch_weather": "fetch_weather",
+                "persist_waiting": "persist_waiting",
             },
         )
         builder.add_edge("await_location_confirmation", "location_confirmed")
         builder.add_edge("location_confirmed", "fetch_weather")
         builder.add_edge("fetch_weather", "retrieve_evidence")
         builder.add_edge("retrieve_evidence", "rank_crops")
-        builder.add_edge("rank_crops", "request_crop_selection")
+        builder.add_conditional_edges(
+            "rank_crops",
+            self._route_after_ranking,
+            {
+                "request_crop_selection": "request_crop_selection",
+                "persist_waiting": "persist_waiting",
+            },
+        )
         builder.add_edge("request_crop_selection", "await_crop_selection")
         builder.add_edge("await_crop_selection", "retrieve_selected_evidence")
         builder.add_edge("retrieve_selected_evidence", "build_season_plan")
@@ -286,10 +298,20 @@ class Tier0Workflow:
 
         async def operation() -> NodeResult:
             current = FarmerIntake.model_validate(state.get("intake", {}))
+            missing_before = detect_missing_fields(current)
+            reply_to_field = _reply_to_field(state.get("reply_to_field"))
+            if not missing_before or (
+                reply_to_field is not None and current.model_dump().get(reply_to_field) is not None
+            ):
+                return {
+                    "intake": current.model_dump(mode="json"),
+                    "intake_warning": None,
+                }
             prompt = _intake_prompt(
                 state.get("message", ""),
                 current,
                 state.get("language", "en"),
+                reply_to_field=reply_to_field,
             )
             try:
                 extracted, metadata = await self._models.generate(
@@ -298,13 +320,18 @@ class Tier0Workflow:
                     output_type=IntakeExtraction,
                 )
             except AllModelProvidersFailed:
-                if detect_missing_fields(current):
-                    raise
-                return {"intake": current.model_dump(mode="json")}
-            merged = _merge_intake(current, extracted.intake)
+                return {
+                    "intake": current.model_dump(mode="json"),
+                    "intake_warning": (
+                        "I could not safely read that answer with OpenAI. "
+                        "Please use the example format below."
+                    ),
+                }
+            merged = _merge_extracted_intake(current, extracted)
             calls = [*state.get("model_calls", []), metadata.safe_dict()]
             return {
                 "intake": merged.model_dump(mode="json"),
+                "intake_warning": None,
                 "model_calls": calls,
             }
 
@@ -335,13 +362,18 @@ class Tier0Workflow:
         async def operation() -> NodeResult:
             missing = state.get("missing_fields", [])
             question = build_targeted_follow_up(missing)
+            warning = state.get("intake_warning")
+            message = f"{warning} {question}".strip() if warning else question
             return {
                 "follow_up_question": question,
                 "current_stage": "waiting_for_intake",
                 "final_response": {
-                    "message": question,
+                    "message": message,
                     "missing_fields": missing,
                     "requested_field": missing[0] if missing else None,
+                    "collected_intake": FarmerIntake.model_validate(
+                        state.get("intake", {})
+                    ).model_dump(mode="json", exclude_none=True),
                 },
             }
 
@@ -377,10 +409,23 @@ class Tier0Workflow:
             )
             candidate_dicts = [item.model_dump(mode="json") for item in candidates]
             if not candidate_dicts:
-                raise AgentServiceError(
-                    "location_not_found",
-                    "No matching Bangladesh location was found.",
-                )
+                corrected = intake.model_copy(update={"location": None})
+                question = build_targeted_follow_up(["location"])
+                return {
+                    "intake": corrected.model_dump(mode="json"),
+                    "missing_fields": ["location"],
+                    "location_candidates": [],
+                    "pending_input": None,
+                    "current_stage": "waiting_for_intake",
+                    "final_response": {
+                        "message": (
+                            f"I could not match that farm location in Bangladesh. {question}"
+                        ),
+                        "missing_fields": ["location"],
+                        "requested_field": "location",
+                        "collected_intake": corrected.model_dump(mode="json", exclude_none=True),
+                    },
+                }
             if len(candidate_dicts) == 1:
                 candidate = candidate_dicts[0]
                 confirmed = ConfirmedLocation(
@@ -402,6 +447,7 @@ class Tier0Workflow:
                     "type": "location_confirmation",
                     "message": "Please confirm which farm location is correct.",
                     "candidates": candidate_dicts,
+                    "collected_intake": intake.model_dump(mode="json", exclude_none=True),
                 },
                 "current_stage": "waiting_for_location_confirmation",
             }
@@ -523,15 +569,39 @@ class Tier0Workflow:
         weather = WeatherObservation.model_validate(state["weather_observation"])
 
         async def operation() -> NodeResult:
-            result = await self._call_tool(
-                "deterministic_crop_ranking",
-                {
-                    "season": intake.target_season,
-                    "soil_type": intake.soil_type,
-                    "water_availability": intake.water_availability,
-                },
-                lambda: self._services.rank_crops(intake=intake, weather=weather),
-            )
+            try:
+                result = await self._call_tool(
+                    "deterministic_crop_ranking",
+                    {
+                        "season": intake.target_season,
+                        "soil_type": intake.soil_type,
+                        "water_availability": intake.water_availability,
+                    },
+                    lambda: self._services.rank_crops(intake=intake, weather=weather),
+                )
+            except DeterministicEngineError as exc:
+                if exc.code is not EngineErrorCode.INSUFFICIENT_CANDIDATES:
+                    raise
+                if exc.details.get("season_compatible_count", 0) >= 3:
+                    raise
+                eligible_count = exc.details.get("eligible_count", 0)
+                season = str(intake.target_season)
+                corrected = intake.model_copy(update={"target_season": None})
+                return {
+                    "intake": corrected.model_dump(mode="json"),
+                    "missing_fields": ["target_season"],
+                    "current_stage": "waiting_for_intake",
+                    "final_response": {
+                        "message": (
+                            f"Only {eligible_count} fully structured crops match {season}. "
+                            "The current validated dataset can compare at least three crops "
+                            "for Rabi. Which season would you like to use?"
+                        ),
+                        "missing_fields": ["target_season"],
+                        "requested_field": "target_season",
+                        "collected_intake": corrected.model_dump(mode="json", exclude_none=True),
+                    },
+                }
             await self._emit(
                 ProgressEventType.CROPS_RANKED,
                 name="rank_crops",
@@ -557,17 +627,14 @@ class Tier0Workflow:
     async def _request_crop_selection(self, state: AgriSenseState) -> NodeResult:
         ranking = CropRankingResponse.model_validate(state["crop_ranking_result"])
         evidence = [
-            RagRetrievalResult.model_validate(item)
-            for item in state.get("rag_evidence", [])
+            RagRetrievalResult.model_validate(item) for item in state.get("rag_evidence", [])
         ]
 
         async def operation() -> NodeResult:
             pending = {
                 "type": "crop_selection",
                 "message": "Please select one of the ranked crops.",
-                "crops": [
-                    crop.model_dump(mode="json") for crop in ranking.ranked_crops
-                ],
+                "crops": [crop.model_dump(mode="json") for crop in ranking.ranked_crops],
                 "weather": state.get("weather_observation", {}),
                 "citations": [
                     {
@@ -584,6 +651,9 @@ class Tier0Workflow:
                     None
                     if state.get("rag_confident")
                     else "Retrieved evidence confidence is below the configured threshold."
+                ),
+                "collected_intake": FarmerIntake.model_validate(state.get("intake", {})).model_dump(
+                    mode="json", exclude_none=True
                 ),
             }
             await self._emit(
@@ -743,11 +813,24 @@ class Tier0Workflow:
         ]
 
         async def operation() -> NodeResult:
-            explanation, metadata = await self._models.generate(
-                task=ModelTask.FINAL_EXPLANATION,
-                prompt=_explanation_prompt(state, ranking, calendar, finance, evidence),
-                output_type=FinalExplanation,
-            )
+            model_warning: str | None = None
+            try:
+                explanation, metadata = await self._models.generate(
+                    task=ModelTask.FINAL_EXPLANATION,
+                    prompt=_explanation_prompt(state, ranking, calendar, finance, evidence),
+                    output_type=FinalExplanation,
+                )
+            except AllModelProvidersFailed:
+                explanation = _deterministic_fallback_explanation(
+                    state,
+                    calendar,
+                    finance,
+                )
+                metadata = None
+                model_warning = (
+                    "OpenAI explanation was unavailable, so the verified deterministic "
+                    "results are shown without generated prose."
+                )
             source_ids = sorted(
                 {
                     *calendar.source_ids,
@@ -766,20 +849,31 @@ class Tier0Workflow:
                 }
                 for item in evidence
             ]
-            warning = (
-                None
-                if state.get("rag_confident")
-                else (
-                    "Retrieved evidence confidence is below the configured threshold. "
-                    "The deterministic calculations are preserved, but agronomic "
-                    "explanation requires source review."
+            warning_parts = [
+                part
+                for part in (
+                    (
+                        None
+                        if state.get("rag_confident")
+                        else (
+                            "Retrieved evidence confidence is below the configured threshold. "
+                            "The deterministic calculations are preserved, but agronomic "
+                            "explanation requires source review."
+                        )
+                    ),
+                    explanation.evidence_warning,
+                    model_warning,
                 )
-            )
-            calls = [*state.get("model_calls", []), metadata.safe_dict()]
+                if part
+            ]
+            warning = " ".join(warning_parts) or None
+            calls = [*state.get("model_calls", [])]
+            if metadata is not None:
+                calls.append(metadata.safe_dict())
             final_response = {
                 "message": explanation.message,
                 "highlights": explanation.highlights,
-                "evidence_warning": warning or explanation.evidence_warning,
+                "evidence_warning": warning,
                 "selected_crop_id": state["selected_crop_id"],
                 "crop_ranking": ranking.model_dump(mode="json"),
                 "season_plan": calendar.model_dump(mode="json"),
@@ -787,6 +881,9 @@ class Tier0Workflow:
                 "weather": state["weather_observation"],
                 "citations": citations,
                 "source_ids": source_ids,
+                "collected_intake": FarmerIntake.model_validate(state.get("intake", {})).model_dump(
+                    mode="json", exclude_none=True
+                ),
             }
             await self._emit(
                 ProgressEventType.FINAL_RESPONSE_CREATED,
@@ -833,12 +930,20 @@ class Tier0Workflow:
     def _route_after_location(
         self,
         state: AgriSenseState,
-    ) -> Literal["await_location_confirmation", "fetch_weather"]:
+    ) -> Literal["await_location_confirmation", "fetch_weather", "persist_waiting"]:
+        if state.get("missing_fields"):
+            return "persist_waiting"
         return (
             "await_location_confirmation"
             if (state.get("pending_input") or {}).get("type") == "location_confirmation"
             else "fetch_weather"
         )
+
+    def _route_after_ranking(
+        self,
+        state: AgriSenseState,
+    ) -> Literal["request_crop_selection", "persist_waiting"]:
+        return "request_crop_selection" if state.get("crop_ranking_result") else "persist_waiting"
 
     async def _run_node(
         self,
@@ -978,7 +1083,13 @@ class Tier0Workflow:
             "message": str(message),
             "retryable": bool(getattr(exc, "retryable", False)),
             "error_code": code_value,
+            "collected_intake": FarmerIntake.model_validate(state.get("intake", {})).model_dump(
+                mode="json", exclude_none=True
+            ),
         }
+        run = await self._repository.get_run(self._run_id)
+        if run is not None:
+            await self._context_repository.mark_failed(run.conversation_id)
         await self._repository.update_run(
             self._run_id,
             status=AgentRunStatus.FAILED,
@@ -1131,15 +1242,80 @@ def _merge_intake(base: FarmerIntake, newer: FarmerIntake) -> FarmerIntake:
     return FarmerIntake.model_validate(values)
 
 
-def _intake_prompt(message: str, current: FarmerIntake, language: str) -> str:
+def _merge_extracted_intake(
+    current: FarmerIntake,
+    extraction: IntakeExtraction,
+) -> FarmerIntake:
+    """Fill only missing fields that the model explicitly identified."""
+    values = current.model_dump()
+    extracted = extraction.intake.model_dump()
+    for key in extraction.explicit_fields:
+        if values[key] is None and extracted[key] is not None:
+            values[key] = extracted[key]
+    return FarmerIntake.model_validate(values)
+
+
+def _reply_to_field(value: object) -> RequiredIntakeField | None:
+    return cast(
+        RequiredIntakeField | None,
+        value if value in REQUIRED_INTAKE_FIELDS else None,
+    )
+
+
+def _intake_prompt(
+    message: str,
+    current: FarmerIntake,
+    language: str,
+    *,
+    reply_to_field: RequiredIntakeField | None,
+) -> str:
+    confirmed = current.model_dump(mode="json", exclude_none=True)
+    reply_context = (
+        f"This message answers the requested field '{reply_to_field}'. "
+        if reply_to_field is not None
+        else ""
+    )
     return (
-        "Extract only explicitly stated farmer facts into the supplied JSON schema. "
+        "Extract explicitly stated farmer facts from a short, possibly vague or colloquial "
+        "Bangladesh farming message into the supplied JSON schema. "
         "Never guess missing values. Keep absent values null. "
+        "Set explicit_fields to exactly the field names supported by the message. "
+        "Do not repeat a field in explicit_fields when its value is absent. "
+        "Understand common expressions such as one lakh BDT, bigha, tube-well irrigation, "
+        "winter/Boro as Rabi, Aus/pre-monsoon as Kharif 1, and Aman/monsoon as Kharif 2. "
+        "Output target_season only as Rabi, Kharif 1, or Kharif 2. "
         "Return budget as a numeric BDT amount without currency words. "
         "Return farm size as a numeric value with its separate unit. "
-        f"Language: {language}. Existing confirmed fields must not be changed. "
-        f"Existing field names: {sorted(current.model_fields_set)}. "
+        f"{reply_context}"
+        f"Language: {language}. Already confirmed JSON must not be changed: "
+        f"{json.dumps(confirmed, ensure_ascii=True)}. "
         f"Farmer message: {message}"
+    )
+
+
+def _deterministic_fallback_explanation(
+    state: AgriSenseState,
+    calendar: CalendarResult,
+    finance: FinancialProjectionResult,
+) -> FinalExplanation:
+    weather = WeatherObservation.model_validate(state["weather_observation"])
+    return FinalExplanation(
+        message=(
+            f"{calendar.crop} is selected for a plan from "
+            f"{calendar.planting_date.isoformat()} to {calendar.harvest_date.isoformat()}. "
+            f"The live forecast used {weather.temperature_c} °C and "
+            f"{weather.forecast_precipitation_mm} mm precipitation. "
+            f"Structured calculations estimate BDT {finance.total_cost_bdt} total cost, "
+            f"BDT {finance.net_profit_bdt} net profit, and "
+            f"{finance.roi_percent}% ROI."
+        ),
+        highlights=[
+            f"{len(calendar.activities)} dated activities were generated.",
+            (f"Break-even price is BDT {finance.break_even_price_bdt_per_kg} per kg."),
+            "All scores, dates, and money values come from deterministic services.",
+        ],
+        citation_ids=[],
+        evidence_warning=None,
     )
 
 

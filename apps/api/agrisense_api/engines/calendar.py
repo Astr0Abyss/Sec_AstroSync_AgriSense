@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -17,20 +16,10 @@ from agrisense_api.engines.schemas import (
 )
 from agrisense_api.engines.units import normalize_area_to_acres
 from agrisense_api.engines.weather_risk import DeterministicWeatherRiskEngine
+from agrisense_api.schemas.intake import season_matches
 
 QUANTITY = Decimal("0.0001")
 PREPARATION_LEAD_DAYS = 14
-
-
-def _normalize_season(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", value.lower()).strip()
-
-
-def _season_matches(crop_season: str, requested: str) -> bool:
-    requested_normalized = _normalize_season(requested)
-    return requested_normalized in {
-        _normalize_season(part) for part in re.split(r"[/,]", crop_season)
-    }
 
 
 def _parse_month_day(value: str) -> tuple[int, int]:
@@ -117,8 +106,11 @@ def _select_planting_template(
 ) -> CalendarTemplateRecord:
     planting_types = {"sowing", "planting", "transplanting", "nursery_sowing"}
     candidates = [row for row in crop.calendar if row.activity_type in planting_types]
-    requested = _normalize_season(request.season)
-    specifically_named = [row for row in candidates if requested in _normalize_season(row.activity)]
+    specifically_named = [
+        row
+        for row in candidates
+        if row.season is not None and season_matches(row.season, request.season)
+    ]
     if specifically_named:
         candidates = specifically_named
     in_window = [
@@ -182,7 +174,7 @@ class DeterministicSeasonCalendarEngine:
                 message="The requested crop has no active structured record.",
                 details={"crop_id": request.crop_id},
             )
-        if not _season_matches(crop.primary_season, request.season):
+        if not season_matches(crop.primary_season, request.season):
             raise DeterministicEngineError(
                 code=EngineErrorCode.INCOMPATIBLE_SEASON,
                 message="The requested season is incompatible with the structured crop season.",

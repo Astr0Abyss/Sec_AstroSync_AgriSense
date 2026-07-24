@@ -9,7 +9,10 @@ Do not start these until every Tier 0 acceptance criterion passes.
 3. Fertilizer/irrigation scheduler refinement
 4. Pest/disease risk module
 
-Persistent memory is already part of the foundation because it strengthens the required agent behavior.
+Reusable cross-session farmer memory is Tier 1 and requires sign-up or another
+verified authenticated account subject. Tier 0 keeps only active-conversation
+state for anonymous farmers. Relational memory repositories remain a
+foundation but must not write anonymous `memory_facts` or summaries.
 
 ## Tier 2 priority order
 

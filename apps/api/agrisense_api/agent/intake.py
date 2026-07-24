@@ -3,12 +3,22 @@ from __future__ import annotations
 from agrisense_api.schemas.intake import REQUIRED_INTAKE_FIELDS, FarmerIntake
 
 _FOLLOW_UP_QUESTIONS: dict[str, str] = {
-    "location": "Where is your farm located?",
+    "location": (
+        "Which upazila and district is your farm in? For example: Mymensingh Sadar, Mymensingh."
+    ),
     "farm_size": "What is your farm size and unit (for example, 2 acres)?",
-    "soil_type": "What type of soil does your farm have?",
-    "water_availability": "What water or irrigation is available for the farm?",
-    "budget": "What budget in BDT do you have for this season?",
-    "target_season": "Which growing season are you targeting?",
+    "soil_type": (
+        "What soil type does the farm have—for example, clay loam, sandy loam, or silty?"
+    ),
+    "water_availability": (
+        "Is water reliable, moderate, limited, or rain-fed? "
+        "You can also name the irrigation source."
+    ),
+    "budget": "What budget in BDT do you have (for example, 75,000 or one lakh)?",
+    "target_season": (
+        "Which season are you targeting: Rabi, Kharif 1, or Kharif 2? "
+        "Rabi currently has at least three fully structured crop choices."
+    ),
 }
 
 

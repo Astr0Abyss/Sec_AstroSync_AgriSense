@@ -7,6 +7,12 @@ was migrated through `20260724_0002` for the Phase 3 RAG/memory foundation.
 The Tier 0 backend and frontend are integrated, accepted, and deployed from
 `deploy/tier0-production`. The public Vercel-to-VPS-to-Neon farmer journey was
 completed and refresh persistence verified on 24 July 2026.
+The deterministic-first intake, season-compatibility, anonymous-memory, and
+clean-restart corrections are included in the verified final `main` branch;
+deployment is not part of this change. Final verification: Ruff and mypy pass,
+backend pytest reports
+`129 passed, 8 skipped`, frontend lint/typecheck pass, frontend Vitest reports
+`23 passed`, and the Next.js production build passes.
 
 ## Phase 0 — Confirm foundations
 
@@ -17,9 +23,10 @@ completed and refresh persistence verified on 24 July 2026.
 - [x] Confirm DuckDNS resolves to VPS
 - [x] Configure HTTPS for `sec-agrisense.duckdns.org`
 - [x] Test OpenAI key with minimal Responses and strict structured-output calls
-- [!] NVIDIA GLM-5.2 is configured but its live request timed out; production
-  uses OpenAI primary and keeps the bounded safe fallback
-- [ ] Test Gemini API key separately; do not assume Gemini consumer subscription includes API quota
+- [x] Verify the exact vague-intake prompt live with `gpt-5.6-sol`; it
+  extracted only explicitly stated location, farm size, budget, and season
+- [x] Restrict the active Tier 0 language runtime to OpenAI Responses API
+  `gpt-5.6-sol`; NVIDIA and Gemini are not active fallbacks
 - [ ] Create OpenAI project spend alert/cap
 
 ## Phase 1 — Scaffold and shared contracts
@@ -62,7 +69,11 @@ completed and refresh persistence verified on 24 July 2026.
 - [x] Implement repositories for users/farms/farm_profiles, including the
   anonymous Tier 0 conversation-shell creation route
 - [x] Implement Tier 0 repositories for conversations/messages/summaries
-- [x] Implement long-term confirmed farmer-memory persistence
+- [x] Implement long-term confirmed farmer-memory repository foundations
+- [x] Gate reusable memory facts/summaries to authenticated non-anonymous
+  subjects; anonymous users retain only active-conversation state
+- [ ] Connect account sign-up/authentication before enabling cross-session
+  farmer memory
 - [x] Add typed conversation-summary and confirmed-fact repository foundations
 - [x] Verify PostgreSQL memory isolation by user and farm on Neon development
 - [x] Implement agent run/step trace repository and skeleton workflow capture
@@ -115,7 +126,8 @@ completed and refresh persistence verified on 24 July 2026.
 
 - [x] Define the bounded intake/trace `AgriSenseState` skeleton
 - [x] Implement relational context loader
-- [x] Implement structured intake extraction with configured lightweight model
+- [x] Implement deterministic-first structured intake extraction with OpenAI
+  only for vague or otherwise unstructured answers
 - [x] Implement required-field detector
 - [x] Implement one-field targeted follow-up node
 - [x] Implement location confirmation and live weather nodes
@@ -134,8 +146,18 @@ completed and refresh persistence verified on 24 July 2026.
   reconstruct canonical persisted replay/terminal events
 - [x] Make identical duplicate crop selection idempotent and reject stale or
   conflicting interrupt input
-- [x] Add configured primary/fallback model routing and safe all-provider failure
-- [x] Persist provider, model, latency, token counts when available, and fallback reason
+- [x] Add one-attempt, 15-second OpenAI Responses routing with low reasoning,
+  1,200 output tokens, `store=false`, and reusable HTTP connections
+- [x] Return deterministic targeted intake/final responses when OpenAI is
+  unavailable instead of failing an otherwise recoverable flow
+- [x] Persist provider, model, latency, and token counts when available
+- [x] Canonicalize Rabi/Kharif aliases and block season-incompatible crops
+  before selection
+- [x] Recover from fewer than three compatible structured records by asking
+  for a supported season instead of failing the calendar
+- [x] Recover from a zero-result Bangladesh geocode by clearing only the
+  unmatched location and asking a targeted upazila/district correction while
+  preserving the other five intake facts
 
 ### Independent intake/trace backend phase
 
@@ -181,6 +203,14 @@ completed and refresh persistence verified on 24 July 2026.
   retryable after failure
 - [x] Restore same-tab conversation/run IDs and explicit intake after refresh
   through versioned, secret-free `sessionStorage`
+- [x] Accept colloquial follow-up text without premature browser validation;
+  send `reply_to_field` so the backend can interpret only the requested fact
+- [x] Never guess a missing farm-size unit, and replace the browser profile
+  with the backend's authoritative sanitized intake snapshot after each run
+- [x] Replace terminal “retry” replay with a clean Start over / Start a new
+  plan path that clears the anonymous same-tab session
+- [x] Add canonical season choices, examples, and plain-language input guidance
+- [x] Keep trace loading outside the farmer-visible result critical path
 
 ## Phase 7 — Integration and production
 
@@ -215,4 +245,4 @@ completed and refresh persistence verified on 24 July 2026.
 - [ ] Prepare two-to-three-minute Q&A
 - [ ] Record backup demo after final build
 - [ ] Freeze major features at T-4 hours
-- [ ] Push final commit before cutoff
+- [x] Prepare and push the clean verified final `main` branch with a backup tag

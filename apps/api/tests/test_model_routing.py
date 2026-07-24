@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from typing import Any, cast
+
+import httpx
 import pytest
 from pydantic import SecretStr
 
@@ -12,6 +15,17 @@ from agrisense_api.agent.model_routing import (
     _strict_json_schema,
 )
 from tests.support.tier0 import ScriptedModelProvider, retryable_timeout
+
+
+class RecordingHttpClient:
+    def __init__(self) -> None:
+        self.url: str | None = None
+        self.payload: dict[str, Any] | None = None
+
+    async def post(self, url: str, **kwargs: Any) -> httpx.Response:
+        self.url = url
+        self.payload = cast(dict[str, Any], kwargs["json"])
+        return httpx.Response(status_code=200, json={})
 
 
 async def test_provider_timeout_uses_configured_fallback() -> None:
@@ -80,7 +94,6 @@ def test_responses_parser_skips_reasoning_items() -> None:
         model="test-model",
         api_key=SecretStr("test-key"),
         base_url="https://example.invalid/v1",
-        api_style="responses",
         timeout_seconds=1,
     )
 
@@ -97,3 +110,28 @@ def test_responses_parser_skips_reasoning_items() -> None:
     )
 
     assert content == '{"intake": {}}'
+
+
+async def test_openai_responses_request_uses_bounded_low_reasoning() -> None:
+    provider = HttpStructuredModelProvider(
+        name="openai",
+        model="test-model",
+        api_key=SecretStr("test-key"),
+        base_url="https://example.invalid/v1",
+        timeout_seconds=1,
+    )
+    client = RecordingHttpClient()
+
+    response = await provider._request(
+        cast(httpx.AsyncClient, client),
+        prompt="Extract explicit intake.",
+        schema_name="IntakeExtraction",
+        json_schema=IntakeExtraction.model_json_schema(),
+    )
+
+    assert response.status_code == 200
+    assert client.url == "https://example.invalid/v1/responses"
+    assert client.payload is not None
+    assert client.payload["reasoning"] == {"effort": "low"}
+    assert client.payload["max_output_tokens"] == 1200
+    assert client.payload["store"] is False

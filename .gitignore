@@ -38,11 +38,19 @@ htmlcov/
 node_modules/
 .pnpm-store/
 .next/
+.turbo/
+.cache/
 out/
 dist/
 coverage/
+playwright-report/
+test-results/
+.nyc_output/
 *.tsbuildinfo
 pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
 # Local RAG source files
 # Keep manifest and curated metadata, but verify licenses before committing PDFs.
@@ -62,3 +70,10 @@ Thumbs.db
 logs/
 
 .vercel
+
+# Temporary local output
+tmp/
+temp/
+*.tmp
+*.bak
+*.pid

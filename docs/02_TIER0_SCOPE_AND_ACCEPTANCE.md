@@ -18,8 +18,12 @@ Acceptance:
 - A vague message triggers targeted questions.
 - Only missing fields are requested.
 - Values are validated and normalized.
+- Common Bangladesh wording such as lakh, bigha, winter/Boro, Aus, and Aman
+  is accepted through structured extraction.
 - The farmer can correct a value.
 - The state resumes using the same conversation ID.
+- A failed anonymous run offers a clean new conversation instead of replaying
+  the same terminal failure.
 
 ## 2. Live weather grounding
 
@@ -37,6 +41,9 @@ Acceptance:
 Acceptance:
 
 - At least three crops are ranked.
+- Every selectable crop matches the requested canonical season.
+- If fewer than three validated structured crop records match, the flow asks
+  for a supported season correction instead of ranking an incompatible crop.
 - Each has suitability, water need, risk level, expected yield range, rough cost, rough profit, and reasons.
 - Ranking is deterministic and inspectable.
 - Changing farm size, budget, soil, season, water, or weather changes appropriate outputs.
@@ -108,8 +115,11 @@ Never show API keys, database URLs, personal data, or private chain-of-thought.
 Acceptance:
 
 - Active conversation resumes by conversation ID.
-- Confirmed farm data persists across sessions.
-- Farmer does not repeat previously confirmed required fields.
+- Confirmed farm data remains available while the active conversation is
+  resumed.
+- Anonymous users do not receive reusable cross-session `memory_facts` or
+  summaries.
+- Reusable cross-session farmer memory is Tier 1 and requires sign-up.
 - Exact facts come from SQL, not semantic guessing.
 
 ## Final Tier 0 demo case
@@ -124,4 +134,4 @@ The demo must begin with an incomplete farmer message and end with:
 6. financial projection
 7. source-backed explanation
 8. visible trace
-9. persisted profile that can be reopened
+9. same-conversation state that can be reopened in the current browser tab

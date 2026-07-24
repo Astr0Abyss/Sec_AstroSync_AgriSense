@@ -17,7 +17,10 @@ Checks database connectivity, model configuration presence, and graph/checkpoint
 ### `POST /api/v1/conversations`
 
 Implemented. Creates an anonymous user, farm, blank farm profile, and active
-conversation. It performs no authentication or external side effect.
+conversation. It performs no authentication or external side effect. Anonymous
+profile/message records support only this conversation; reusable
+`memory_facts` and summaries are not written without a signed-in account
+subject.
 
 Response:
 
@@ -47,6 +50,7 @@ Request:
   "conversation_id": "uuid",
   "message": "I want to grow rice",
   "language": "en",
+  "reply_to_field": null,
   "intake": {
     "location": null,
     "farm_size": null,
@@ -60,10 +64,21 @@ Request:
 
 `intake` is optional and contains only values explicitly supplied or previously
 confirmed. `farm_size`, when present, is `{ "value": 2, "unit": "acre" }`.
+`target_season`, when present, is `Rabi`, `Kharif 1`, or `Kharif 2`; common
+farmer wording such as winter/Boro, Aus, and Aman is normalized to those
+values. `reply_to_field` is optional and identifies which single requested
+field the message answers. A validated structured answer then bypasses model
+extraction; an unstructured answer is interpreted through OpenAI without
+overwriting any confirmed field.
 `confirmed_location` and `planting_date` are optional. The graph uses structured
 model output only to extract explicit values and never guesses missing fields.
 The Next.js client always sends the cumulative explicit structured intake; the
 backend remains authoritative for validation and persistence.
+
+If OpenAI is temporarily unavailable during intake, the response remains
+`waiting_for_input` with the next deterministic targeted question. If fewer
+than three structured crops match the requested season, the run safely asks
+for a supported season correction rather than exposing an incompatible crop.
 
 Response:
 
@@ -87,6 +102,12 @@ Returns status, routing metadata, and one typed `safe_output` variant:
 - completed output with the full ranking, dated calendar, deterministic
   finance result, weather, citations, and source IDs; or
 - sanitized failure output.
+
+Every non-empty `safe_output` also carries a sanitized `collected_intake`
+snapshot. The browser normalizes and replaces its current-conversation values
+with this authoritative snapshot so model-extracted facts survive follow-up
+turns and refreshes, including deliberate removal of a rejected value, without
+exposing private memory or provider data.
 
 The OpenAPI components reuse `CropRankingResponse`, `CalendarResult`,
 `FinancialProjectionResult`, and `WeatherObservation`. Decimal values may be

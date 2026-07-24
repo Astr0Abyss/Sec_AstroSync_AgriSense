@@ -5,16 +5,16 @@
 ```mermaid
 flowchart LR
     U[Farmer / Judge] --> W[Next.js Web App\nVercel]
-    W -->|HTTPS + planned SSE| API[FastAPI API\nVPS + Nginx + systemd]
+    W -->|HTTPS + SSE| API[FastAPI API\nVPS + Nginx + systemd]
 
     API --> IR[Intent Router\nDeterministic first]
     IR -->|Known intent| G[Controlled LangGraph Workflow]
-    IR -->|Unclear intent only| LLM[Configured LLM Provider]
+    IR -->|Unclear language only| LLM[OpenAI Responses API\ngpt-5.6-sol]
     LLM -->|Resolved intent| G
     G -.->|Structured extraction + explanation| LLM
 
     G --> M[Postgres Checkpointer\nThread Memory]
-    G --> L[Long-term Farmer Memory\nNeon Relational Tables]
+    G --> L[Account Memory when signed in\nNeon Relational Tables]
     G --> N[Specialized Workflow Nodes]
     N --> T[Internal Python Tool Registry]
 
@@ -45,12 +45,16 @@ flowchart LR
   scoring, arithmetic, or date calculations.
 - Orchestration remains one controlled LangGraph workflow with specialized
   nodes, not an autonomous agent swarm.
+- Tier 0 language understanding and final explanation use only OpenAI
+  `gpt-5.6-sol`; deterministic services own all calculations.
+- Anonymous farmers retain the active conversation/thread only. Reusable
+  cross-session memory requires a future signed-in account.
 
-### Planned
+### Implemented Tier 0 decisions
 
 #### Server-Sent Events
 
-FastAPI will stream safe progress events to Next.js for:
+FastAPI streams safe progress events to Next.js for:
 
 1. collecting farmer information
 2. fetching weather
@@ -68,7 +72,7 @@ URLs, or authorization data.
 
 #### Intent routing
 
-A lightweight LangGraph intent router will choose among:
+A lightweight LangGraph intent router chooses among:
 
 - continue intake
 - recommendations
@@ -84,7 +88,7 @@ autonomous agents.
 
 #### Internal tool registry and workflow nodes
 
-An internal Python registry will expose validated application tools for:
+Typed in-process service interfaces expose validated application tools for:
 
 - geocode
 - weather
@@ -93,7 +97,7 @@ An internal Python registry will expose validated application tools for:
 - finance
 - calendar
 
-Specialized LangGraph nodes call the registry through typed input/output
+Specialized LangGraph nodes call those services through typed input/output
 contracts, timeouts, classified errors, retry rules, sanitized trace payloads,
 and deterministic fixtures. Internal tools remain ordinary Python
 capabilities; MCP is not required for them.
@@ -127,7 +131,8 @@ workflow cover the Tier 0 architecture without these additions.
 The conceptual diagram is useful for communicating modules, but its Redis + SQLite + FAISS/Chroma combination duplicates storage responsibilities. The final Tier 0 implementation uses a single managed Neon PostgreSQL system:
 
 - LangGraph Postgres checkpointer for active thread state
-- relational tables for exact user/farm memory
+- relational profile/message state for the active conversation
+- account-scoped memory facts and summaries only after authentication
 - pgvector for RAG
 - normal tables for traces, plans, calculations, and weather snapshots
 
@@ -142,7 +147,7 @@ The UI may describe capabilities as:
 
 Inside Tier 0, these are controlled LangGraph nodes/subgraphs. They share a typed state and cannot independently perform arbitrary actions.
 
-## Planned backend module layout
+## Backend module layout
 
 ```text
 apps/api/
@@ -162,10 +167,13 @@ apps/api/
 │   │   └── security.py
 │   ├── agent/
 │   │   ├── state.py
-│   │   ├── graph.py
+│   │   ├── workflow.py
 │   │   ├── routing.py
-│   │   ├── prompts.py
-│   │   └── nodes/
+│   │   ├── intake.py
+│   │   ├── model_routing.py
+│   │   ├── context.py
+│   │   ├── checkpoint.py
+│   │   └── services.py
 │   ├── tools/
 │   │   ├── geocoding.py
 │   │   ├── weather.py
@@ -174,12 +182,6 @@ apps/api/
 │   │   ├── crop_ranker.py
 │   │   ├── finance.py
 │   │   └── season_plan.py
-│   ├── llm/
-│   │   ├── base.py
-│   │   ├── openai_provider.py
-│   │   ├── gemini_provider.py
-│   │   ├── nvidia_provider.py
-│   │   └── router.py
 │   ├── db/
 │   │   ├── session.py
 │   │   ├── models/
@@ -197,7 +199,7 @@ apps/api/
 └── tests/
 ```
 
-## Planned frontend layout
+## Frontend layout
 
 ```text
 apps/web/
@@ -229,6 +231,6 @@ sec-agrisense.duckdns.org
     -> Nginx
 127.0.0.1:3001 FastAPI
     -> Neon Frankfurt
-    -> OpenAI / NVIDIA / Gemini
+    -> OpenAI
     -> Open-Meteo / Nominatim / optional SoilGrids
 ```

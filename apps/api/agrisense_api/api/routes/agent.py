@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
@@ -15,7 +15,7 @@ from agrisense_api.agent.context import (
     ConversationContextRepository,
     SqlConversationContextRepository,
 )
-from agrisense_api.agent.model_routing import ModelRouter, build_model_router
+from agrisense_api.agent.model_routing import ModelRouter
 from agrisense_api.agent.services import AgentServices, RealAgentServices
 from agrisense_api.agent.state import AgriSenseState
 from agrisense_api.agent.workflow import stream_workflow
@@ -35,6 +35,7 @@ from agrisense_api.schemas.agent import (
     ProgressEventType,
     TraceStepView,
 )
+from agrisense_api.schemas.intake import REQUIRED_INTAKE_FIELDS, RequiredIntakeField
 from agrisense_api.services.location import LocationSearchService
 from agrisense_api.tracing.repository import (
     RunTraceRecord,
@@ -84,8 +85,7 @@ AgentServicesDependency = Annotated[AgentServices, Depends(get_agent_services)]
 
 
 def get_model_router(request: Request) -> ModelRouter:
-    settings: Settings = request.app.state.settings
-    return build_model_router(settings)
+    return request.app.state.model_router
 
 
 ModelRouterDependency = Annotated[ModelRouter, Depends(get_model_router)]
@@ -269,7 +269,7 @@ async def stream_agent_run_events(
                 rag_min_similarity=settings.rag_min_similarity,
                 max_tool_calls=settings.agent_max_tool_calls,
                 max_graph_steps=settings.agent_max_graph_steps,
-                total_timeout_seconds=settings.agent_total_timeout_seconds,
+                total_timeout_seconds=min(settings.agent_total_timeout_seconds, 75.0),
             ):
                 if last_event_id is None or event.sequence > last_event_id:
                     yield _encode_sse(event)
@@ -335,6 +335,9 @@ def _initial_state(run: RunTraceRecord) -> AgriSenseState:
         "language": str(safe_input.get("language", "en")),
         "intake": dict(safe_input.get("intake", {})),
     }
+    reply_to_field = safe_input.get("reply_to_field")
+    if isinstance(reply_to_field, str) and reply_to_field in REQUIRED_INTAKE_FIELDS:
+        state["reply_to_field"] = cast(RequiredIntakeField, reply_to_field)
     confirmed = safe_input.get("confirmed_location")
     if isinstance(confirmed, dict):
         state["confirmed_location"] = confirmed
@@ -381,9 +384,7 @@ async def _replay_events(
             sequence += 1
 
         milestone = (
-            _REPLAY_MILESTONES.get(step.name)
-            if step.status is AgentStepStatus.COMPLETED
-            else None
+            _REPLAY_MILESTONES.get(step.name) if step.status is AgentStepStatus.COMPLETED else None
         )
         if milestone is not None and milestone not in emitted_milestones:
             yield ProgressEvent(

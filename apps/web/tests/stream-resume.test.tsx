@@ -11,6 +11,7 @@ import type {
   AcceptedRun,
   AgentRun,
   AgentTrace,
+  FarmerIntake,
   ProgressEvent,
   ProgressEventType,
 } from "@/lib/agent-api";
@@ -126,19 +127,22 @@ function traceFor(run: AgentRun): AgentTrace {
   };
 }
 
-function seedSession(run: AgentRun): void {
+function seedSession(
+  run: AgentRun,
+  intake: FarmerIntake = {
+    location: "Rangpur",
+    farm_size: { value: 1, unit: "acre" },
+    soil_type: "loam",
+    water_availability: "irrigated",
+    budget: 100_000,
+    target_season: "Rabi",
+  },
+): void {
   saveTier0Session({
     version: 1,
     conversation_id: run.conversation_id,
     run_id: run.run_id,
-    intake: {
-      location: "Rangpur",
-      farm_size: { value: 1, unit: "acre" },
-      soil_type: "loam",
-      water_availability: "irrigated",
-      budget: 100_000,
-      target_season: "Rabi",
-    },
+    intake,
     planting_date: "2026-11-15",
   });
 }
@@ -277,6 +281,208 @@ describe("Tier 0 browser refresh and resume UI", () => {
       "Weather data is temporarily unavailable.",
     );
     expect(screen.getByText("failed", { exact: true })).toBeVisible();
+  });
+
+  it("clears a terminal failure and its anonymous session before starting a new plan", async () => {
+    const run = waitingRun({
+      status: "failed",
+      safe_output: {
+        message: "Weather data is temporarily unavailable.",
+        retryable: false,
+        error_code: "weather_unavailable",
+      },
+      error_code: "weather_unavailable",
+      error_message: "Weather data is temporarily unavailable.",
+    });
+    seedSession(run);
+    configureRestoredRun(run);
+
+    render(<IntakeChat />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Start a new plan" }));
+
+    expect(await screen.findByLabelText("Farm request")).toBeVisible();
+    expect(screen.getByText("NEW THREAD")).toBeVisible();
+    expect(screen.queryByText("Weather data is temporarily unavailable.")).toBeNull();
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(TIER0_SESSION_KEY)).toBeNull();
+    });
+  });
+
+  it("sends an ambiguous natural-language follow-up with its requested field", async () => {
+    const run = waitingRun({
+      safe_output: {
+        message: "How large is the farm?",
+        missing_fields: ["farm_size"],
+        requested_field: "farm_size",
+      },
+    });
+    seedSession(run, {
+      location: "Rangpur",
+      soil_type: "loam",
+      water_availability: "irrigated",
+      budget: 100_000,
+      target_season: "Rabi",
+    });
+    configureRestoredRun(run);
+    apiMocks.createAgentRun.mockResolvedValue({
+      run_id: run.run_id,
+      status: "queued",
+      stream_url: `/api/v1/agent/runs/${run.run_id}/events`,
+    });
+
+    render(<IntakeChat />);
+
+    const reply = await screen.findByPlaceholderText("For example: around two bigha");
+    fireEvent.change(reply, { target: { value: "around two bigha" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(apiMocks.createAgentRun).toHaveBeenCalledTimes(1));
+    const [
+      conversationId,
+      message,
+      submittedIntake,
+      plantingDate,
+      signal,
+      replyToField,
+    ] = apiMocks.createAgentRun.mock.calls[0]!;
+    expect(conversationId).toBe(run.conversation_id);
+    expect(message).toBe("around two bigha");
+    expect(submittedIntake).not.toHaveProperty("farm_size");
+    expect(plantingDate).toBe("2026-11-15");
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(replyToField).toBe("farm_size");
+  });
+
+  it("does not guess a farm-size unit from a bare number", async () => {
+    const run = waitingRun({
+      safe_output: {
+        message: "How large is the farm?",
+        missing_fields: ["farm_size"],
+        requested_field: "farm_size",
+      },
+    });
+    seedSession(run, { location: "Rangpur" });
+    configureRestoredRun(run);
+    apiMocks.createAgentRun.mockResolvedValue({
+      run_id: run.run_id,
+      status: "queued",
+      stream_url: `/api/v1/agent/runs/${run.run_id}/events`,
+    });
+
+    render(<IntakeChat />);
+
+    const reply = await screen.findByPlaceholderText("For example: around two bigha");
+    fireEvent.change(reply, { target: { value: "2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(apiMocks.createAgentRun).toHaveBeenCalledTimes(1));
+    expect(apiMocks.createAgentRun.mock.calls[0]![2]).not.toHaveProperty(
+      "farm_size",
+    );
+    expect(apiMocks.createAgentRun.mock.calls[0]![5]).toBe("farm_size");
+  });
+
+  it("lets OpenAI structure nuanced free-text follow-ups", async () => {
+    const run = waitingRun({
+      safe_output: {
+        message: "Where is the farm?",
+        missing_fields: ["location"],
+        requested_field: "location",
+      },
+    });
+    seedSession(run, {});
+    configureRestoredRun(run);
+    apiMocks.createAgentRun.mockResolvedValue({
+      run_id: run.run_id,
+      status: "queued",
+      stream_url: `/api/v1/agent/runs/${run.run_id}/events`,
+    });
+
+    render(<IntakeChat />);
+
+    const reply = await screen.findByPlaceholderText(
+      "For example: Mithapukur, Rangpur",
+    );
+    fireEvent.change(reply, { target: { value: "somewhere near Rangpur city" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => expect(apiMocks.createAgentRun).toHaveBeenCalledTimes(1));
+    expect(apiMocks.createAgentRun.mock.calls[0]![2]).not.toHaveProperty(
+      "location",
+    );
+    expect(apiMocks.createAgentRun.mock.calls[0]![5]).toBe("location");
+  });
+
+  it("merges backend-collected intake into the visible conversation profile", async () => {
+    const run = waitingRun({
+      safe_output: {
+        message: "What is the soil type?",
+        missing_fields: ["soil_type", "water_availability", "budget"],
+        requested_field: "soil_type",
+        collected_intake: {
+          location: "Rangpur",
+          farm_size: { value: 2, unit: "bigha" },
+          target_season: "Rabi",
+        },
+      },
+    });
+    seedSession(run, {});
+    configureRestoredRun(run);
+
+    render(<IntakeChat />);
+
+    expect(await screen.findByText("3 of 6 supplied")).toBeVisible();
+    expect(screen.getByText("Rangpur")).toBeVisible();
+    expect(screen.getByText("2 bigha")).toBeVisible();
+    expect(screen.getByText("Rabi")).toBeVisible();
+  });
+
+  it("clears a season that the backend rejects as unsupported", async () => {
+    const run = waitingRun({
+      safe_output: {
+        message: "Which supported season would you like to use?",
+        missing_fields: ["target_season"],
+        requested_field: "target_season",
+        collected_intake: {
+          location: "Rangpur",
+          farm_size: { value: 2, unit: "bigha" },
+          target_season: null,
+        },
+      },
+    });
+    seedSession(run, {
+      location: "Rangpur",
+      farm_size: { value: 2, unit: "bigha" },
+      target_season: "Kharif 1",
+    });
+    configureRestoredRun(run);
+
+    render(<IntakeChat />);
+
+    expect(await screen.findByText("2 of 6 supplied")).toBeVisible();
+    expect(screen.queryByText("Kharif 1")).toBeNull();
+  });
+
+  it("guides the initial request and constrains the structured target season", async () => {
+    render(<IntakeChat />);
+
+    const request = await screen.findByLabelText("Farm request");
+    expect(request).toHaveAttribute(
+      "placeholder",
+      "Example: I have some land near Rangpur and want a profitable winter crop.",
+    );
+
+    const season = screen.getByRole("combobox", { name: "Target season" });
+    expect(screen.getByRole("option", { name: "Choose a season" })).toBeVisible();
+    expect(
+      screen.getByRole("option", { name: "Rabi / winter (full crop coverage)" }),
+    ).toBeVisible();
+    expect(screen.getByRole("option", { name: "Kharif 1 / Aus" })).toBeVisible();
+    expect(screen.getByRole("option", { name: "Kharif 2 / Aman" })).toBeVisible();
+
+    fireEvent.change(season, { target: { value: "Kharif 1" } });
+    expect(season).toHaveValue("Kharif 1");
   });
 
   it("polls and replays after a disconnected action stream", async () => {
