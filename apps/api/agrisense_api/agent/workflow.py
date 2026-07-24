@@ -1,33 +1,48 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from time import monotonic
 from typing import Any, Literal, cast
 from uuid import UUID
 
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 
+from agrisense_api.agent.context import ConversationContextRepository
 from agrisense_api.agent.intake import build_targeted_follow_up, detect_missing_fields
-from agrisense_api.agent.routing import AgentIntent, route_intent
+from agrisense_api.agent.model_routing import (
+    AllModelProvidersFailed,
+    FinalExplanation,
+    IntakeExtraction,
+    ModelRouter,
+    ModelTask,
+)
+from agrisense_api.agent.services import (
+    AgentServiceError,
+    AgentServices,
+    weather_observation,
+)
 from agrisense_api.agent.state import AgriSenseState
+from agrisense_api.engines.errors import DeterministicEngineError
+from agrisense_api.engines.schemas import (
+    CalendarResult,
+    CropRankingResponse,
+    FinancialProjectionResult,
+    WeatherObservation,
+)
+from agrisense_api.rag.schemas import RagRetrievalResult
 from agrisense_api.schemas.agent import (
     AgentRunStatus,
     AgentStepStatus,
+    ConfirmedLocation,
     ProgressEvent,
     ProgressEventType,
 )
 from agrisense_api.schemas.intake import FarmerIntake
-from agrisense_api.tools.interfaces import (
-    CalendarToolInput,
-    CropRankingToolInput,
-    FinanceToolInput,
-    ToolErrorCode,
-    ToolExecutionError,
-    ToolRegistry,
-    WeatherToolInput,
-)
 from agrisense_api.tracing.repository import TraceRepository
 
 EventSink = Callable[[ProgressEvent], Awaitable[None]]
@@ -35,41 +50,90 @@ NodeResult = dict[str, Any]
 NodeOperation = Callable[[], Awaitable[NodeResult]]
 
 
-class IntakeTraceWorkflow:
-    """One controlled LangGraph skeleton with replaceable typed tools."""
+class Tier0Workflow:
+    """Controlled Tier 0 graph; LLMs extract/explain and never calculate."""
 
     def __init__(
         self,
         *,
         run_id: UUID,
         repository: TraceRepository,
-        tools: ToolRegistry,
+        context_repository: ConversationContextRepository,
+        services: AgentServices,
+        models: ModelRouter,
+        checkpointer: BaseCheckpointSaver[Any],
         emit: EventSink,
+        rag_min_similarity: float,
+        max_tool_calls: int = 10,
+        max_graph_steps: int = 20,
+        total_timeout_seconds: float = 120,
     ) -> None:
         self._run_id = run_id
         self._repository = repository
-        self._tools = tools
+        self._context_repository = context_repository
+        self._services = services
+        self._models = models
+        self._checkpointer = checkpointer
         self._emit_sink = emit
+        self._rag_min_similarity = rag_min_similarity
+        self._max_tool_calls = max_tool_calls
+        self._max_graph_steps = max_graph_steps
+        self._total_timeout_seconds = total_timeout_seconds
         self._event_sequence = 0
         self._step_sequence = 0
+        self._tool_calls = 0
         self._graph = self._build_graph()
 
-    async def execute(self, initial_state: AgriSenseState) -> AgriSenseState:
+    async def execute(
+        self,
+        initial_state: AgriSenseState | None = None,
+        *,
+        resume: dict[str, Any] | None = None,
+    ) -> AgriSenseState:
+        existing_steps = await self._repository.list_steps(self._run_id)
+        self._step_sequence = len(existing_steps)
+        self._tool_calls = sum(step.step_type == "tool" for step in existing_steps)
+        run = await self._repository.get_run(self._run_id)
+        if run is None:
+            raise LookupError("Agent run not found")
+        thread_id = str(run.conversation_id)
         await self._repository.update_run(self._run_id, status=AgentRunStatus.RUNNING)
         await self._emit(
             ProgressEventType.RUN_STARTED,
-            name="intake_trace_workflow",
+            name="agrisense_tier0",
             status=AgentRunStatus.RUNNING.value,
-            payload={"mock_tools": True},
+            payload={"thread_id": thread_id},
         )
+        config = {
+            "configurable": {"thread_id": thread_id},
+            "recursion_limit": self._max_graph_steps,
+        }
+        graph_input: AgriSenseState | Command[Any]
+        graph_input = Command(resume=resume) if resume is not None else (initial_state or {})
+
         try:
-            result = cast(
-                AgriSenseState,
-                await self._graph.ainvoke(initial_state),
-            )
-            missing_fields = result.get("missing_fields", [])
+            async with asyncio.timeout(self._total_timeout_seconds):
+                raw_result = await self._graph.ainvoke(graph_input, config=config)
+            result = cast(AgriSenseState, raw_result)
+            snapshot = await self._graph.aget_state(config)
+            if snapshot.next:
+                pending = result.get("pending_input") or {}
+                await self._context_repository.persist_waiting(result)
+                await self._repository.update_run(
+                    self._run_id,
+                    status=AgentRunStatus.WAITING_FOR_INPUT,
+                    safe_output=pending,
+                )
+                await self._emit(
+                    ProgressEventType.INPUT_REQUIRED,
+                    name=str(pending.get("type", "farmer_input")),
+                    status=AgentRunStatus.WAITING_FOR_INPUT.value,
+                    payload=pending,
+                )
+                return result
+
             final_response = result.get("final_response", {})
-            if missing_fields:
+            if result.get("missing_fields"):
                 await self._repository.update_run(
                     self._run_id,
                     status=AgentRunStatus.WAITING_FOR_INPUT,
@@ -81,127 +145,190 @@ class IntakeTraceWorkflow:
                     status=AgentRunStatus.WAITING_FOR_INPUT.value,
                     payload=final_response,
                 )
-            else:
-                await self._repository.update_run(
-                    self._run_id,
-                    status=AgentRunStatus.COMPLETED,
-                    safe_output=final_response,
-                )
-                await self._emit(
-                    ProgressEventType.RUN_COMPLETED,
-                    name="intake_trace_workflow",
-                    status=AgentRunStatus.COMPLETED.value,
-                    payload=final_response,
-                )
+                return result
+
+            model_calls = result.get("model_calls", [])
+            latest_call = model_calls[-1] if model_calls else {}
+            await self._repository.update_run(
+                self._run_id,
+                status=AgentRunStatus.COMPLETED,
+                safe_output=final_response,
+                provider=_optional_text(latest_call.get("provider")),
+                model_name=_optional_text(latest_call.get("model")),
+                fallback_reason=_optional_text(latest_call.get("fallback_reason")),
+                input_tokens=_optional_int(latest_call.get("input_tokens")),
+                output_tokens=_optional_int(latest_call.get("output_tokens")),
+                latency_ms=_optional_int(latest_call.get("latency_ms")),
+            )
+            await self._emit(
+                ProgressEventType.COMPLETED,
+                name="agrisense_tier0",
+                status=AgentRunStatus.COMPLETED.value,
+                payload={"selected_crop_id": result.get("selected_crop_id")},
+            )
+            await self._emit(
+                ProgressEventType.RUN_COMPLETED,
+                name="agrisense_tier0",
+                status=AgentRunStatus.COMPLETED.value,
+                payload=final_response,
+            )
             return result
-        except ToolExecutionError as exc:
-            safe_output = {
-                "message": exc.safe_message,
-                "retryable": exc.retryable,
-                "mock_tools": True,
-            }
-            await self._repository.update_run(
-                self._run_id,
-                status=AgentRunStatus.FAILED,
-                safe_output=safe_output,
-                error_code=exc.code.value,
-                error_message=exc.safe_message,
-            )
-            await self._emit(
-                ProgressEventType.RUN_FAILED,
-                name="intake_trace_workflow",
-                status=AgentRunStatus.FAILED.value,
-                payload={"error_code": exc.code.value, **safe_output},
-            )
-            return {**initial_state, "final_response": safe_output}
+        except (
+            AgentServiceError,
+            AllModelProvidersFailed,
+            DeterministicEngineError,
+            TimeoutError,
+        ) as exc:
+            return await self._fail(initial_state or {}, exc)
         except Exception:
-            safe_output = {
-                "message": "The workflow could not complete this run.",
-                "retryable": False,
-                "mock_tools": True,
-            }
-            await self._repository.update_run(
-                self._run_id,
-                status=AgentRunStatus.FAILED,
-                safe_output=safe_output,
-                error_code="workflow_error",
-                error_message="The workflow failed.",
+            return await self._fail(
+                initial_state or {},
+                AgentServiceError(
+                    "workflow_error",
+                    "The workflow could not complete this run.",
+                ),
             )
-            await self._emit(
-                ProgressEventType.RUN_FAILED,
-                name="intake_trace_workflow",
-                status=AgentRunStatus.FAILED.value,
-                payload={"error_code": "workflow_error", **safe_output},
-            )
-            return {**initial_state, "final_response": safe_output}
 
     def _build_graph(self) -> Any:
         builder = StateGraph(AgriSenseState)
-        builder.add_node("route_intent", self._route_intent_node)
-        builder.add_node("detect_missing", self._detect_missing_node)
-        builder.add_node("ask_followup", self._ask_followup_node)
-        builder.add_node("fetch_weather_mock", self._weather_node)
-        builder.add_node("rank_crops_mock", self._crop_ranking_node)
-        builder.add_node("build_calendar_mock", self._calendar_node)
-        builder.add_node("calculate_finance_mock", self._finance_node)
-        builder.add_node("finalize", self._finalize_node)
+        builder.add_node("load_context", self._load_context)
+        builder.add_node("extract_intake", self._extract_intake)
+        builder.add_node("detect_missing", self._detect_missing)
+        builder.add_node("ask_followup", self._ask_followup)
+        builder.add_node("persist_waiting", self._persist_waiting)
+        builder.add_node("resolve_location", self._resolve_location)
+        builder.add_node("await_location_confirmation", self._await_location_confirmation)
+        builder.add_node("location_confirmed", self._location_confirmed)
+        builder.add_node("fetch_weather", self._fetch_weather)
+        builder.add_node("retrieve_evidence", self._retrieve_evidence)
+        builder.add_node("rank_crops", self._rank_crops)
+        builder.add_node("request_crop_selection", self._request_crop_selection)
+        builder.add_node("await_crop_selection", self._await_crop_selection)
+        builder.add_node("retrieve_selected_evidence", self._retrieve_selected_evidence)
+        builder.add_node("build_season_plan", self._build_season_plan)
+        builder.add_node("calculate_finance", self._calculate_finance)
+        builder.add_node("explain", self._explain)
+        builder.add_node("persist_results", self._persist_results)
 
-        builder.add_edge(START, "route_intent")
-        builder.add_edge("route_intent", "detect_missing")
+        builder.add_edge(START, "load_context")
+        builder.add_edge("load_context", "extract_intake")
+        builder.add_edge("extract_intake", "detect_missing")
         builder.add_conditional_edges(
             "detect_missing",
-            self._route_after_intake,
+            self._route_after_missing,
+            {"ask_followup": "ask_followup", "resolve_location": "resolve_location"},
+        )
+        builder.add_edge("ask_followup", "persist_waiting")
+        builder.add_edge("persist_waiting", END)
+        builder.add_conditional_edges(
+            "resolve_location",
+            self._route_after_location,
             {
-                "ask_followup": "ask_followup",
-                "recommendations": "fetch_weather_mock",
-                "plan": "build_calendar_mock",
-                "finalize": "finalize",
+                "await_location_confirmation": "await_location_confirmation",
+                "fetch_weather": "fetch_weather",
             },
         )
-        builder.add_edge("ask_followup", END)
-        builder.add_edge("fetch_weather_mock", "rank_crops_mock")
-        builder.add_edge("rank_crops_mock", "finalize")
-        builder.add_edge("build_calendar_mock", "calculate_finance_mock")
-        builder.add_edge("calculate_finance_mock", "finalize")
-        builder.add_edge("finalize", END)
-        return builder.compile(name="agrisense_intake_trace_skeleton")
-
-    async def _route_intent_node(self, state: AgriSenseState) -> NodeResult:
-        intake = FarmerIntake.model_validate(state.get("intake", {}))
-        missing = detect_missing_fields(intake)
-
-        async def operation() -> NodeResult:
-            intent = route_intent(state.get("message", ""), missing)
-            return {"intent": intent.value}
-
-        return await self._run_node(
-            name="route_intent",
-            safe_input={"missing_field_count": len(missing)},
-            operation=operation,
+        builder.add_edge("await_location_confirmation", "location_confirmed")
+        builder.add_edge("location_confirmed", "fetch_weather")
+        builder.add_edge("fetch_weather", "retrieve_evidence")
+        builder.add_edge("retrieve_evidence", "rank_crops")
+        builder.add_edge("rank_crops", "request_crop_selection")
+        builder.add_edge("request_crop_selection", "await_crop_selection")
+        builder.add_edge("await_crop_selection", "retrieve_selected_evidence")
+        builder.add_edge("retrieve_selected_evidence", "build_season_plan")
+        builder.add_edge("build_season_plan", "calculate_finance")
+        builder.add_edge("calculate_finance", "explain")
+        builder.add_edge("explain", "persist_results")
+        builder.add_edge("persist_results", END)
+        return builder.compile(
+            checkpointer=self._checkpointer,
+            name="agrisense_tier0_pipeline",
         )
 
-    async def _detect_missing_node(self, state: AgriSenseState) -> NodeResult:
-        intake = FarmerIntake.model_validate(state.get("intake", {}))
-        provided_fields = [
-            field_name for field_name, value in intake.model_dump().items() if value is not None
-        ]
-
+    async def _load_context(self, state: AgriSenseState) -> NodeResult:
         async def operation() -> NodeResult:
-            return {"missing_fields": detect_missing_fields(intake)}
+            context = await self._context_repository.load(UUID(state["conversation_id"]))
+            request_intake = FarmerIntake.model_validate(state.get("intake", {}))
+            merged = _merge_intake(context.intake, request_intake)
+            result: NodeResult = {
+                "user_id": str(context.user_id),
+                "farm_id": str(context.farm_id),
+                "intake": merged.model_dump(mode="json"),
+                "memory_summary": context.summary,
+                "current_stage": "intake",
+            }
+            if context.confirmed_location is not None and not state.get("confirmed_location"):
+                result["confirmed_location"] = context.confirmed_location.model_dump(mode="json")
+            return result
 
         return await self._run_node(
-            name="detect_missing",
-            safe_input={"provided_fields": provided_fields},
-            operation=operation,
+            "load_context",
+            {"conversation_id": state["conversation_id"]},
+            operation,
         )
 
-    async def _ask_followup_node(self, state: AgriSenseState) -> NodeResult:
-        missing = state.get("missing_fields", [])
+    async def _extract_intake(self, state: AgriSenseState) -> NodeResult:
+        await self._emit(
+            ProgressEventType.INTAKE_STARTED,
+            name="extract_intake",
+            status=AgentStepStatus.STARTED.value,
+            payload={"language": state.get("language", "en")},
+        )
 
         async def operation() -> NodeResult:
+            current = FarmerIntake.model_validate(state.get("intake", {}))
+            prompt = _intake_prompt(
+                state.get("message", ""),
+                current,
+                state.get("language", "en"),
+            )
+            try:
+                extracted, metadata = await self._models.generate(
+                    task=ModelTask.INTAKE,
+                    prompt=prompt,
+                    output_type=IntakeExtraction,
+                )
+            except AllModelProvidersFailed:
+                if detect_missing_fields(current):
+                    raise
+                return {"intake": current.model_dump(mode="json")}
+            merged = _merge_intake(current, extracted.intake)
+            calls = [*state.get("model_calls", []), metadata.safe_dict()]
+            return {
+                "intake": merged.model_dump(mode="json"),
+                "model_calls": calls,
+            }
+
+        return await self._run_node(
+            "extract_intake",
+            {"message_length": len(state.get("message", ""))},
+            operation,
+        )
+
+    async def _detect_missing(self, state: AgriSenseState) -> NodeResult:
+        async def operation() -> NodeResult:
+            missing = detect_missing_fields(FarmerIntake.model_validate(state.get("intake", {})))
+            await self._emit(
+                ProgressEventType.MISSING_FIELDS_DETECTED,
+                name="detect_missing",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={"missing_fields": missing},
+            )
+            return {"missing_fields": missing}
+
+        return await self._run_node(
+            "detect_missing",
+            {"required_field_count": 6},
+            operation,
+        )
+
+    async def _ask_followup(self, state: AgriSenseState) -> NodeResult:
+        async def operation() -> NodeResult:
+            missing = state.get("missing_fields", [])
             question = build_targeted_follow_up(missing)
             return {
                 "follow_up_question": question,
+                "current_stage": "waiting_for_intake",
                 "final_response": {
                     "message": question,
                     "missing_fields": missing,
@@ -210,147 +337,504 @@ class IntakeTraceWorkflow:
             }
 
         return await self._run_node(
-            name="ask_followup",
-            safe_input={"missing_fields": missing},
-            operation=operation,
+            "ask_followup",
+            {"missing_fields": state.get("missing_fields", [])},
+            operation,
         )
 
-    async def _weather_node(self, state: AgriSenseState) -> NodeResult:
+    async def _persist_waiting(self, state: AgriSenseState) -> NodeResult:
+        async def operation() -> NodeResult:
+            await self._context_repository.persist_waiting(state)
+            return {"current_stage": "waiting_for_intake"}
+
+        return await self._run_node(
+            "persist_waiting",
+            {"stage": state.get("current_stage")},
+            operation,
+            step_type="persistence",
+        )
+
+    async def _resolve_location(self, state: AgriSenseState) -> NodeResult:
+        if state.get("confirmed_location"):
+            await self._emit_location_confirmed(state["confirmed_location"])
+            return {"pending_input": None, "current_stage": "location_confirmed"}
         intake = FarmerIntake.model_validate(state["intake"])
-        tool_input = WeatherToolInput(
-            location=cast(str, intake.location),
-            target_season=cast(str, intake.target_season),
-        )
-        output = await self._run_tool_node(
-            node_name="fetch_weather_mock",
-            tool_name=self._tools.weather.name,
-            timeout_seconds=self._tools.weather.timeout_seconds,
-            safe_input=tool_input.model_dump(mode="json"),
-            invoke=lambda: self._tools.weather.invoke(tool_input),
-        )
-        return {"weather_result": output}
-
-    async def _crop_ranking_node(self, state: AgriSenseState) -> NodeResult:
-        intake = FarmerIntake.model_validate(state["intake"])
-        from agrisense_api.tools.interfaces import WeatherToolOutput
-
-        tool_input = CropRankingToolInput(
-            intake=intake,
-            weather=WeatherToolOutput.model_validate(state["weather_result"]),
-        )
-        output = await self._run_tool_node(
-            node_name="rank_crops_mock",
-            tool_name=self._tools.crop_ranking.name,
-            timeout_seconds=self._tools.crop_ranking.timeout_seconds,
-            safe_input={
-                "intake_fields": list(intake.model_fields_set),
-                "weather_source": tool_input.weather.source.provider,
-            },
-            invoke=lambda: self._tools.crop_ranking.invoke(tool_input),
-        )
-        return {"crop_ranking_result": output}
-
-    async def _calendar_node(self, state: AgriSenseState) -> NodeResult:
-        intake = FarmerIntake.model_validate(state["intake"])
-        tool_input = CalendarToolInput(
-            crop_id="mock-selected-crop",
-            target_season=cast(str, intake.target_season),
-        )
-        output = await self._run_tool_node(
-            node_name="build_calendar_mock",
-            tool_name=self._tools.calendar.name,
-            timeout_seconds=self._tools.calendar.timeout_seconds,
-            safe_input=tool_input.model_dump(mode="json"),
-            invoke=lambda: self._tools.calendar.invoke(tool_input),
-        )
-        return {"calendar_result": output}
-
-    async def _finance_node(self, state: AgriSenseState) -> NodeResult:
-        intake = FarmerIntake.model_validate(state["intake"])
-        tool_input = FinanceToolInput(intake=intake, crop_id="mock-selected-crop")
-        output = await self._run_tool_node(
-            node_name="calculate_finance_mock",
-            tool_name=self._tools.finance.name,
-            timeout_seconds=self._tools.finance.timeout_seconds,
-            safe_input={
-                "crop_id": tool_input.crop_id,
-                "intake_fields": list(intake.model_fields_set),
-            },
-            invoke=lambda: self._tools.finance.invoke(tool_input),
-        )
-        return {"finance_result": output}
-
-    async def _finalize_node(self, state: AgriSenseState) -> NodeResult:
-        intent = AgentIntent(state["intent"])
 
         async def operation() -> NodeResult:
-            if intent is AgentIntent.RECOMMENDATIONS:
+            candidates = await self._call_tool(
+                "geocode",
+                {"location": intake.location},
+                lambda: self._services.search_locations(cast(str, intake.location)),
+            )
+            candidate_dicts = [item.model_dump(mode="json") for item in candidates]
+            if not candidate_dicts:
+                raise AgentServiceError(
+                    "location_not_found",
+                    "No matching Bangladesh location was found.",
+                )
+            if len(candidate_dicts) == 1:
+                candidate = candidate_dicts[0]
+                confirmed = ConfirmedLocation(
+                    display_name=candidate["display_name"],
+                    latitude=candidate["latitude"],
+                    longitude=candidate["longitude"],
+                    provider="Nominatim / OpenStreetMap",
+                )
+                await self._emit_location_confirmed(confirmed.model_dump(mode="json"))
                 return {
-                    "final_response": {
-                        "message": "Mock crop candidates are ready for interface testing only.",
-                        "mock_tools": True,
-                        "crop_ranking": state.get("crop_ranking_result", {}),
-                    }
-                }
-            if intent in {AgentIntent.CROP_SELECTION, AgentIntent.SEASON_PLAN}:
-                return {
-                    "final_response": {
-                        "message": "Mock calendar and finance placeholders are ready.",
-                        "mock_tools": True,
-                        "calendar": state.get("calendar_result", {}),
-                        "finance": state.get("finance_result", {}),
-                    }
+                    "confirmed_location": confirmed.model_dump(mode="json"),
+                    "location_candidates": candidate_dicts,
+                    "pending_input": None,
+                    "current_stage": "location_confirmed",
                 }
             return {
-                "final_response": {
-                    "message": (
-                        "Your intake is complete. Ask for crop recommendations or a season plan."
-                    ),
-                    "mock_tools": True,
-                }
+                "location_candidates": candidate_dicts,
+                "pending_input": {
+                    "type": "location_confirmation",
+                    "message": "Please confirm which farm location is correct.",
+                    "candidates": candidate_dicts,
+                },
+                "current_stage": "waiting_for_location_confirmation",
             }
 
         return await self._run_node(
-            name="finalize",
-            safe_input={"intent": intent.value},
-            operation=operation,
+            "resolve_location",
+            {"location_present": intake.location is not None},
+            operation,
         )
 
-    def _route_after_intake(
-        self, state: AgriSenseState
-    ) -> Literal["ask_followup", "recommendations", "plan", "finalize"]:
-        if state.get("missing_fields"):
-            return "ask_followup"
-        intent = AgentIntent(state["intent"])
-        if intent is AgentIntent.RECOMMENDATIONS:
-            return "recommendations"
-        if intent in {AgentIntent.CROP_SELECTION, AgentIntent.SEASON_PLAN}:
-            return "plan"
-        return "finalize"
+    async def _await_location_confirmation(self, state: AgriSenseState) -> NodeResult:
+        value = interrupt(state["pending_input"])
+        payload = value.get("location") if isinstance(value, dict) else None
+        confirmed = ConfirmedLocation.model_validate(payload)
+        candidate_coordinates = {
+            (str(candidate["latitude"]), str(candidate["longitude"]))
+            for candidate in state.get("location_candidates", [])
+        }
+        if (
+            str(confirmed.latitude),
+            str(confirmed.longitude),
+        ) not in candidate_coordinates:
+            raise AgentServiceError(
+                "invalid_location_confirmation",
+                "The confirmed location is not one of the offered candidates.",
+            )
+        return {
+            "confirmed_location": confirmed.model_dump(mode="json"),
+            "pending_input": None,
+        }
+
+    async def _location_confirmed(self, state: AgriSenseState) -> NodeResult:
+        async def operation() -> NodeResult:
+            await self._emit_location_confirmed(state["confirmed_location"])
+            return {"current_stage": "location_confirmed"}
+
+        return await self._run_node(
+            "location_confirmed",
+            {"confirmed": True},
+            operation,
+        )
+
+    async def _fetch_weather(self, state: AgriSenseState) -> NodeResult:
+        location = ConfirmedLocation.model_validate(state["confirmed_location"])
+
+        async def operation() -> NodeResult:
+            result = await self._call_tool(
+                "open_meteo_weather",
+                {"latitude": str(location.latitude), "longitude": str(location.longitude)},
+                lambda: self._services.fetch_weather(location),
+            )
+            observation = weather_observation(result)
+            await self._emit(
+                ProgressEventType.WEATHER_FETCHED,
+                name="fetch_weather",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={
+                    "provider": result.provider_meta.provider,
+                    "retrieved_at": result.retrieved_at.isoformat(),
+                    "is_stale": result.is_stale,
+                },
+            )
+            return {
+                "weather_result": result.model_dump(mode="json"),
+                "weather_observation": observation.model_dump(mode="json"),
+                "current_stage": "weather_fetched",
+            }
+
+        return await self._run_node(
+            "fetch_weather",
+            {"provider": "Open-Meteo"},
+            operation,
+        )
+
+    async def _retrieve_evidence(self, state: AgriSenseState) -> NodeResult:
+        intake = FarmerIntake.model_validate(state["intake"])
+        query = (
+            f"Crop suitability and seasonal guidance for {intake.target_season}; "
+            f"soil {intake.soil_type}; water {intake.water_availability}."
+        )
+
+        async def operation() -> NodeResult:
+            evidence = await self._call_tool(
+                "neon_pgvector_retrieval",
+                {"crop_id": None, "top_k": 5},
+                lambda: self._services.retrieve_evidence(query=query, top_k=5),
+            )
+            confident = (
+                bool(evidence)
+                and max(item.similarity_score for item in evidence) >= self._rag_min_similarity
+            )
+            await self._emit(
+                ProgressEventType.RAG_RETRIEVED,
+                name="retrieve_evidence",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={
+                    "result_count": len(evidence),
+                    "confidence_sufficient": confident,
+                    "source_ids": sorted(
+                        {source for item in evidence for source in item.source_ids}
+                    ),
+                },
+            )
+            return {
+                "rag_evidence": [item.model_dump(mode="json") for item in evidence],
+                "rag_confident": confident,
+                "current_stage": "rag_retrieved",
+            }
+
+        return await self._run_node(
+            "retrieve_evidence",
+            {"query_topics": ["crop suitability", "seasonal guidance"]},
+            operation,
+            step_type="retrieval",
+        )
+
+    async def _rank_crops(self, state: AgriSenseState) -> NodeResult:
+        intake = FarmerIntake.model_validate(state["intake"])
+        weather = WeatherObservation.model_validate(state["weather_observation"])
+
+        async def operation() -> NodeResult:
+            result = await self._call_tool(
+                "deterministic_crop_ranking",
+                {
+                    "season": intake.target_season,
+                    "soil_type": intake.soil_type,
+                    "water_availability": intake.water_availability,
+                },
+                lambda: self._services.rank_crops(intake=intake, weather=weather),
+            )
+            await self._emit(
+                ProgressEventType.CROPS_RANKED,
+                name="rank_crops",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={
+                    "crop_count": len(result.ranked_crops),
+                    "crop_ids": [crop.crop_id for crop in result.ranked_crops],
+                    "policy_version": result.deterministic_policy_version,
+                },
+            )
+            return {
+                "crop_ranking_result": result.model_dump(mode="json"),
+                "current_stage": "crops_ranked",
+            }
+
+        return await self._run_node(
+            "rank_crops",
+            {"deterministic": True},
+            operation,
+            step_type="calculation",
+        )
+
+    async def _request_crop_selection(self, state: AgriSenseState) -> NodeResult:
+        ranking = CropRankingResponse.model_validate(state["crop_ranking_result"])
+
+        async def operation() -> NodeResult:
+            pending = {
+                "type": "crop_selection",
+                "message": "Please select one of the ranked crops.",
+                "crops": [
+                    {
+                        "crop_id": crop.crop_id,
+                        "crop": crop.crop,
+                        "rank": crop.rank,
+                        "suitability_score": str(crop.suitability_score),
+                    }
+                    for crop in ranking.ranked_crops
+                ],
+            }
+            await self._emit(
+                ProgressEventType.CROP_SELECTION_REQUIRED,
+                name="request_crop_selection",
+                status=AgentRunStatus.WAITING_FOR_INPUT.value,
+                payload=pending,
+            )
+            return {
+                "pending_input": pending,
+                "current_stage": "waiting_for_crop_selection",
+            }
+
+        return await self._run_node(
+            "request_crop_selection",
+            {"candidate_count": len(ranking.ranked_crops)},
+            operation,
+        )
+
+    async def _await_crop_selection(self, state: AgriSenseState) -> NodeResult:
+        value = interrupt(state["pending_input"])
+        crop_id = value.get("crop_id") if isinstance(value, dict) else None
+        ranking = CropRankingResponse.model_validate(state["crop_ranking_result"])
+        eligible = {crop.crop_id for crop in ranking.ranked_crops}
+        if crop_id not in eligible:
+            raise AgentServiceError(
+                "invalid_crop_selection",
+                "The selected crop is not one of the ranked candidates.",
+            )
+        return {
+            "selected_crop_id": str(crop_id),
+            "pending_input": None,
+            "current_stage": "crop_selected",
+        }
+
+    async def _retrieve_selected_evidence(self, state: AgriSenseState) -> NodeResult:
+        crop_id = cast(str, state["selected_crop_id"])
+        intake = FarmerIntake.model_validate(state["intake"])
+        query = (
+            f"{crop_id} season calendar fertilizer irrigation harvest for {intake.target_season}"
+        )
+
+        async def operation() -> NodeResult:
+            evidence = await self._call_tool(
+                "neon_pgvector_crop_retrieval",
+                {"crop_id": crop_id, "top_k": 5},
+                lambda: self._services.retrieve_evidence(
+                    query=query,
+                    crop_id=crop_id,
+                    top_k=5,
+                ),
+            )
+            return {
+                "selected_crop_evidence": [item.model_dump(mode="json") for item in evidence],
+                "rag_confident": state.get("rag_confident", False)
+                and bool(evidence)
+                and max(
+                    (item.similarity_score for item in evidence),
+                    default=-1,
+                )
+                >= self._rag_min_similarity,
+            }
+
+        return await self._run_node(
+            "retrieve_selected_evidence",
+            {"crop_id": crop_id},
+            operation,
+            step_type="retrieval",
+        )
+
+    async def _build_season_plan(self, state: AgriSenseState) -> NodeResult:
+        intake = FarmerIntake.model_validate(state["intake"])
+        weather = WeatherObservation.model_validate(state["weather_observation"])
+        planting_date_value = state.get("planting_date")
+        planting_date = (
+            date.fromisoformat(planting_date_value) if planting_date_value is not None else None
+        )
+
+        async def operation() -> NodeResult:
+            result = await self._call_tool(
+                "deterministic_season_calendar",
+                {"crop_id": state["selected_crop_id"]},
+                lambda: self._services.build_calendar(
+                    crop_id=cast(str, state["selected_crop_id"]),
+                    intake=intake,
+                    weather=weather,
+                    planting_date=planting_date,
+                ),
+            )
+            await self._emit(
+                ProgressEventType.SEASON_PLAN_CREATED,
+                name="build_season_plan",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={
+                    "crop_id": result.crop_id,
+                    "activity_count": len(result.activities),
+                    "planting_date": result.planting_date.isoformat(),
+                    "harvest_date": result.harvest_date.isoformat(),
+                },
+            )
+            return {
+                "calendar_result": result.model_dump(mode="json"),
+                "current_stage": "season_plan_created",
+            }
+
+        return await self._run_node(
+            "build_season_plan",
+            {"deterministic": True},
+            operation,
+            step_type="calculation",
+        )
+
+    async def _calculate_finance(self, state: AgriSenseState) -> NodeResult:
+        intake = FarmerIntake.model_validate(state["intake"])
+
+        async def operation() -> NodeResult:
+            result = await self._call_tool(
+                "deterministic_finance",
+                {"crop_id": state["selected_crop_id"]},
+                lambda: self._services.calculate_finance(
+                    crop_id=cast(str, state["selected_crop_id"]),
+                    intake=intake,
+                ),
+            )
+            await self._emit(
+                ProgressEventType.FINANCE_CALCULATED,
+                name="calculate_finance",
+                status=AgentStepStatus.COMPLETED.value,
+                payload={
+                    "crop_id": result.crop_id,
+                    "currency": "BDT",
+                    "formula_version": result.formula_version,
+                },
+            )
+            return {
+                "finance_result": result.model_dump(mode="json"),
+                "current_stage": "finance_calculated",
+            }
+
+        return await self._run_node(
+            "calculate_finance",
+            {"deterministic": True},
+            operation,
+            step_type="calculation",
+        )
+
+    async def _explain(self, state: AgriSenseState) -> NodeResult:
+        calendar = CalendarResult.model_validate(state["calendar_result"])
+        finance = FinancialProjectionResult.model_validate(state["finance_result"])
+        ranking = CropRankingResponse.model_validate(state["crop_ranking_result"])
+        evidence = [
+            RagRetrievalResult.model_validate(item)
+            for item in [
+                *state.get("rag_evidence", []),
+                *state.get("selected_crop_evidence", []),
+            ]
+        ]
+
+        async def operation() -> NodeResult:
+            explanation, metadata = await self._models.generate(
+                task=ModelTask.FINAL_EXPLANATION,
+                prompt=_explanation_prompt(state, ranking, calendar, finance, evidence),
+                output_type=FinalExplanation,
+            )
+            source_ids = sorted(
+                {
+                    *calendar.source_ids,
+                    *finance.source_ids,
+                    *(source for item in evidence for source in item.source_ids),
+                }
+            )
+            citations = [
+                {
+                    "chunk_id": item.chunk_id,
+                    "source_ids": item.source_ids,
+                    "source_title": item.source_title,
+                    "organization": item.organization,
+                    "source_url": item.source_url,
+                    "similarity_score": item.similarity_score,
+                }
+                for item in evidence
+            ]
+            warning = (
+                None
+                if state.get("rag_confident")
+                else (
+                    "Retrieved evidence confidence is below the configured threshold. "
+                    "The deterministic calculations are preserved, but agronomic "
+                    "explanation requires source review."
+                )
+            )
+            calls = [*state.get("model_calls", []), metadata.safe_dict()]
+            return {
+                "model_calls": calls,
+                "final_response": {
+                    "message": explanation.message,
+                    "highlights": explanation.highlights,
+                    "evidence_warning": warning or explanation.evidence_warning,
+                    "selected_crop_id": state["selected_crop_id"],
+                    "crop_ranking": ranking.model_dump(mode="json"),
+                    "season_plan": calendar.model_dump(mode="json"),
+                    "finance": finance.model_dump(mode="json"),
+                    "weather": state["weather_observation"],
+                    "citations": citations,
+                    "source_ids": source_ids,
+                },
+                "current_stage": "explained",
+            }
+
+        return await self._run_node(
+            "explain",
+            {
+                "deterministic_results_only": True,
+                "citation_count": len(evidence),
+            },
+            operation,
+        )
+
+    async def _persist_results(self, state: AgriSenseState) -> NodeResult:
+        async def operation() -> NodeResult:
+            await self._context_repository.persist_completed(state)
+            return {"current_stage": "completed"}
+
+        return await self._run_node(
+            "persist_results",
+            {"tables": ["memory", "recommendations", "season_plan", "finance", "trace"]},
+            operation,
+            step_type="persistence",
+        )
+
+    def _route_after_missing(
+        self,
+        state: AgriSenseState,
+    ) -> Literal["ask_followup", "resolve_location"]:
+        return "ask_followup" if state.get("missing_fields") else "resolve_location"
+
+    def _route_after_location(
+        self,
+        state: AgriSenseState,
+    ) -> Literal["await_location_confirmation", "fetch_weather"]:
+        return (
+            "await_location_confirmation"
+            if (state.get("pending_input") or {}).get("type") == "location_confirmation"
+            else "fetch_weather"
+        )
 
     async def _run_node(
         self,
-        *,
         name: str,
         safe_input: dict[str, Any],
         operation: NodeOperation,
+        *,
+        step_type: str = "node",
     ) -> NodeResult:
-        step = await self._start_step("node", name, safe_input)
+        step = await self._repository.start_step(
+            run_id=self._run_id,
+            sequence=self._next_step_sequence(),
+            step_type=step_type,
+            name=name,
+            safe_input=_safe_payload(safe_input),
+        )
         started = monotonic()
         await self._emit(
             ProgressEventType.NODE_STARTED,
             name=name,
             status=AgentStepStatus.STARTED.value,
-            payload=safe_input,
+            payload=_safe_payload(safe_input),
         )
         try:
             output = await operation()
         except Exception as exc:
-            duration_ms = _duration_ms(started)
             await self._repository.finish_step(
                 step.id,
                 status=AgentStepStatus.FAILED,
-                duration_ms=duration_ms,
+                duration_ms=_duration_ms(started),
                 error_class=type(exc).__name__,
                 error_message=_safe_error_message(exc),
             )
@@ -361,160 +845,145 @@ class IntakeTraceWorkflow:
                 payload={"error": _safe_error_message(exc)},
             )
             raise
-        duration_ms = _duration_ms(started)
+        safe_output = _safe_payload(output)
         await self._repository.finish_step(
             step.id,
             status=AgentStepStatus.COMPLETED,
-            safe_output=output,
-            duration_ms=duration_ms,
+            safe_output=safe_output,
+            duration_ms=_duration_ms(started),
         )
         await self._emit(
             ProgressEventType.NODE_COMPLETED,
             name=name,
             status=AgentStepStatus.COMPLETED.value,
-            payload=output,
+            payload=_summary_payload(safe_output),
         )
         return output
 
-    async def _run_tool_node(
+    async def _call_tool[ToolResultT](
         self,
-        *,
-        node_name: str,
-        tool_name: str,
-        timeout_seconds: int,
-        safe_input: dict[str, Any],
-        invoke: Callable[[], Awaitable[Any]],
-    ) -> dict[str, Any]:
-        node_step = await self._start_step("node", node_name, safe_input)
-        node_started = monotonic()
-        await self._emit(
-            ProgressEventType.NODE_STARTED,
-            name=node_name,
-            status=AgentStepStatus.STARTED.value,
-            payload=safe_input,
-        )
-        tool_step = await self._start_step("tool", tool_name, safe_input)
-        tool_started = monotonic()
-        await self._emit(
-            ProgressEventType.TOOL_STARTED,
-            name=tool_name,
-            status=AgentStepStatus.STARTED.value,
-            payload={"mock": True},
-        )
-        try:
-            async with asyncio.timeout(timeout_seconds):
-                tool_output = await invoke()
-            output = tool_output.model_dump(mode="json")
-            source_metadata = output.get("source", {})
-            await self._repository.finish_step(
-                tool_step.id,
-                status=AgentStepStatus.COMPLETED,
-                safe_output=output,
-                source_metadata=source_metadata,
-                duration_ms=_duration_ms(tool_started),
-            )
-            await self._emit(
-                ProgressEventType.TOOL_COMPLETED,
-                name=tool_name,
-                status=AgentStepStatus.COMPLETED.value,
-                payload={"source": source_metadata, "mock": True},
-            )
-            await self._repository.finish_step(
-                node_step.id,
-                status=AgentStepStatus.COMPLETED,
-                safe_output=output,
-                source_metadata=source_metadata,
-                duration_ms=_duration_ms(node_started),
-            )
-            await self._emit(
-                ProgressEventType.NODE_COMPLETED,
-                name=node_name,
-                status=AgentStepStatus.COMPLETED.value,
-                payload={"mock": True},
-            )
-            return cast(dict[str, Any], output)
-        except TimeoutError:
-            exc = ToolExecutionError(
-                code=ToolErrorCode.TIMEOUT,
-                message=f"{tool_name} timed out.",
-                retryable=True,
-            )
-            await self._finish_failed_tool_node(
-                node_step_id=node_step.id,
-                tool_step_id=tool_step.id,
-                node_name=node_name,
-                tool_name=tool_name,
-                node_started=node_started,
-                tool_started=tool_started,
-                exc=exc,
-            )
-            raise exc from None
-        except ToolExecutionError as exc:
-            await self._finish_failed_tool_node(
-                node_step_id=node_step.id,
-                tool_step_id=tool_step.id,
-                node_name=node_name,
-                tool_name=tool_name,
-                node_started=node_started,
-                tool_started=tool_started,
-                exc=exc,
-            )
-            raise
-
-    async def _finish_failed_tool_node(
-        self,
-        *,
-        node_step_id: UUID,
-        tool_step_id: UUID,
-        node_name: str,
-        tool_name: str,
-        node_started: float,
-        tool_started: float,
-        exc: ToolExecutionError,
-    ) -> None:
-        error_class = type(exc).__name__
-        await self._repository.finish_step(
-            tool_step_id,
-            status=AgentStepStatus.FAILED,
-            duration_ms=_duration_ms(tool_started),
-            error_class=error_class,
-            error_message=exc.safe_message,
-        )
-        await self._emit(
-            ProgressEventType.TOOL_FAILED,
-            name=tool_name,
-            status=AgentStepStatus.FAILED.value,
-            payload={"error_code": exc.code, "retryable": exc.retryable},
-        )
-        await self._repository.finish_step(
-            node_step_id,
-            status=AgentStepStatus.FAILED,
-            duration_ms=_duration_ms(node_started),
-            error_class=error_class,
-            error_message=exc.safe_message,
-        )
-        await self._emit(
-            ProgressEventType.NODE_FAILED,
-            name=node_name,
-            status=AgentStepStatus.FAILED.value,
-            payload={"error_code": exc.code},
-        )
-
-    async def _start_step(
-        self,
-        step_type: str,
         name: str,
         safe_input: dict[str, Any],
-    ) -> Any:
+        invoke: Callable[[], Awaitable[ToolResultT]],
+    ) -> ToolResultT:
+        self._tool_calls += 1
+        if self._tool_calls > self._max_tool_calls:
+            raise AgentServiceError(
+                "tool_limit_exceeded",
+                "The workflow reached its external tool-call limit.",
+            )
+        step = await self._repository.start_step(
+            run_id=self._run_id,
+            sequence=self._next_step_sequence(),
+            step_type="tool",
+            name=name,
+            safe_input=_safe_payload(safe_input),
+        )
+        started = monotonic()
+        await self._emit(
+            ProgressEventType.TOOL_STARTED,
+            name=name,
+            status=AgentStepStatus.STARTED.value,
+            payload=_safe_payload(safe_input),
+        )
+        try:
+            async with asyncio.timeout(20):
+                result = await invoke()
+        except Exception as exc:
+            await self._repository.finish_step(
+                step.id,
+                status=AgentStepStatus.FAILED,
+                duration_ms=_duration_ms(started),
+                error_class=type(exc).__name__,
+                error_message=_safe_error_message(exc),
+            )
+            await self._emit(
+                ProgressEventType.TOOL_FAILED,
+                name=name,
+                status=AgentStepStatus.FAILED.value,
+                payload={"error": _safe_error_message(exc)},
+            )
+            raise
+        output = _model_or_list_dump(result)
+        source_metadata = _source_metadata(output)
+        trace_output = (
+            output
+            if isinstance(output, dict)
+            else {"items": output}
+            if isinstance(output, list)
+            else {"value": output}
+        )
+        await self._repository.finish_step(
+            step.id,
+            status=AgentStepStatus.COMPLETED,
+            safe_output=_safe_payload(trace_output),
+            source_metadata=source_metadata,
+            duration_ms=_duration_ms(started),
+        )
+        await self._emit(
+            ProgressEventType.TOOL_COMPLETED,
+            name=name,
+            status=AgentStepStatus.COMPLETED.value,
+            payload={"source_metadata": source_metadata},
+        )
+        return result
+
+    async def _fail(
+        self,
+        state: AgriSenseState,
+        exc: Exception,
+    ) -> AgriSenseState:
+        code = getattr(exc, "code", "workflow_error")
+        code_value = getattr(code, "value", str(code))
+        message = getattr(
+            exc,
+            "safe_message",
+            "The workflow could not complete this run.",
+        )
+        safe_output = {
+            "message": str(message),
+            "retryable": bool(getattr(exc, "retryable", False)),
+            "error_code": code_value,
+        }
+        await self._repository.update_run(
+            self._run_id,
+            status=AgentRunStatus.FAILED,
+            safe_output=safe_output,
+            error_code=code_value,
+            error_message=str(message),
+        )
+        await self._emit(
+            ProgressEventType.FAILED,
+            name="agrisense_tier0",
+            status=AgentRunStatus.FAILED.value,
+            payload={"error_code": code_value},
+        )
+        await self._emit(
+            ProgressEventType.RUN_FAILED,
+            name="agrisense_tier0",
+            status=AgentRunStatus.FAILED.value,
+            payload=safe_output,
+        )
+        return {**state, "errors": [safe_output], "final_response": safe_output}
+
+    async def _emit_location_confirmed(self, location: dict[str, Any]) -> None:
+        safe = ConfirmedLocation.model_validate(location)
+        await self._emit(
+            ProgressEventType.LOCATION_CONFIRMED,
+            name="location_confirmed",
+            status=AgentStepStatus.COMPLETED.value,
+            payload={
+                "display_name": safe.display_name,
+                "latitude": str(safe.latitude),
+                "longitude": str(safe.longitude),
+                "provider": safe.provider,
+            },
+        )
+
+    def _next_step_sequence(self) -> int:
         sequence = self._step_sequence
         self._step_sequence += 1
-        return await self._repository.start_step(
-            run_id=self._run_id,
-            sequence=sequence,
-            step_type=step_type,
-            name=name,
-            safe_input=safe_input,
-        )
+        return sequence
 
     async def _emit(
         self,
@@ -531,7 +1000,7 @@ class IntakeTraceWorkflow:
             occurred_at=datetime.now(UTC),
             name=name,
             status=status,
-            payload=payload,
+            payload=_safe_payload(payload),
         )
         self._event_sequence += 1
         await self._emit_sink(progress)
@@ -541,24 +1010,39 @@ async def stream_workflow(
     *,
     run_id: UUID,
     repository: TraceRepository,
-    tools: ToolRegistry,
-    initial_state: AgriSenseState,
+    context_repository: ConversationContextRepository,
+    services: AgentServices,
+    models: ModelRouter,
+    checkpointer: BaseCheckpointSaver[Any],
+    initial_state: AgriSenseState | None,
+    rag_min_similarity: float,
+    max_tool_calls: int,
+    max_graph_steps: int,
+    total_timeout_seconds: float,
+    resume: dict[str, Any] | None = None,
 ) -> AsyncIterator[ProgressEvent]:
     queue: asyncio.Queue[ProgressEvent | None] = asyncio.Queue()
 
     async def emit(event: ProgressEvent) -> None:
         await queue.put(event)
 
-    workflow = IntakeTraceWorkflow(
+    workflow = Tier0Workflow(
         run_id=run_id,
         repository=repository,
-        tools=tools,
+        context_repository=context_repository,
+        services=services,
+        models=models,
+        checkpointer=checkpointer,
         emit=emit,
+        rag_min_similarity=rag_min_similarity,
+        max_tool_calls=max_tool_calls,
+        max_graph_steps=max_graph_steps,
+        total_timeout_seconds=total_timeout_seconds,
     )
 
     async def execute() -> None:
         try:
-            await workflow.execute(initial_state)
+            await workflow.execute(initial_state, resume=resume)
         finally:
             await queue.put(None)
 
@@ -575,11 +1059,141 @@ async def stream_workflow(
             task.cancel()
 
 
+def _merge_intake(base: FarmerIntake, newer: FarmerIntake) -> FarmerIntake:
+    values = base.model_dump()
+    for key, value in newer.model_dump().items():
+        if value is not None:
+            values[key] = value
+    return FarmerIntake.model_validate(values)
+
+
+def _intake_prompt(message: str, current: FarmerIntake, language: str) -> str:
+    return (
+        "Extract only explicitly stated farmer facts into the supplied JSON schema. "
+        "Never guess missing values. Keep absent values null. "
+        f"Language: {language}. Existing confirmed fields must not be changed. "
+        f"Existing field names: {sorted(current.model_fields_set)}. "
+        f"Farmer message: {message}"
+    )
+
+
+def _explanation_prompt(
+    state: AgriSenseState,
+    ranking: CropRankingResponse,
+    calendar: CalendarResult,
+    finance: FinancialProjectionResult,
+    evidence: list[RagRetrievalResult],
+) -> str:
+    immutable = {
+        "selected_crop_id": state["selected_crop_id"],
+        "weather": state["weather_observation"],
+        "ranking": ranking.model_dump(mode="json"),
+        "calendar": calendar.model_dump(mode="json"),
+        "finance": finance.model_dump(mode="json"),
+        "evidence": [
+            {
+                "chunk_id": item.chunk_id,
+                "source_ids": item.source_ids,
+                "content": item.content,
+                "source_title": item.source_title,
+                "organization": item.organization,
+            }
+            for item in evidence
+        ],
+        "evidence_confident": state.get("rag_confident", False),
+    }
+    return (
+        "Write a concise farmer-friendly explanation from the immutable JSON facts below. "
+        "Do not calculate, modify, infer, or replace any numeric value, crop score, date, "
+        "or source ID. Cite only supplied source IDs. If evidence_confident is false, "
+        "state that agronomic evidence needs review. Return only the requested JSON schema. "
+        f"FACTS={json.dumps(immutable, ensure_ascii=True)}"
+    )
+
+
+def _model_or_list_dump(value: Any) -> Any:
+    if isinstance(value, list):
+        return [
+            item.model_dump(mode="json") if hasattr(item, "model_dump") else item for item in value
+        ]
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    return value
+
+
+def _source_metadata(value: Any) -> dict[str, Any]:
+    if isinstance(value, list):
+        return {
+            "source_ids": sorted(
+                {
+                    source
+                    for item in value
+                    if isinstance(item, dict)
+                    for source in item.get("source_ids", [])
+                }
+            )
+        }
+    if isinstance(value, dict):
+        return {
+            "source_ids": value.get("source_ids", []),
+            "provider": value.get("provider_meta", {}).get("provider")
+            if isinstance(value.get("provider_meta"), dict)
+            else None,
+        }
+    return {}
+
+
+def _safe_payload(value: Any) -> Any:
+    if isinstance(value, dict):
+        safe: dict[str, Any] = {}
+        for key, item in value.items():
+            lowered = str(key).casefold()
+            if any(
+                secret in lowered
+                for secret in (
+                    "api_key",
+                    "authorization",
+                    "database_url",
+                    "password",
+                    "token",
+                    "credential",
+                )
+            ):
+                safe[str(key)] = "[redacted]"
+            else:
+                safe[str(key)] = _safe_payload(item)
+        return safe
+    if isinstance(value, list):
+        return [_safe_payload(item) for item in value]
+    return value
+
+
+def _summary_payload(value: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "keys": sorted(value),
+        "item_counts": {
+            key: len(item) for key, item in value.items() if isinstance(item, (list, dict))
+        },
+    }
+
+
+def _safe_error_message(exc: Exception) -> str:
+    return str(
+        getattr(
+            exc,
+            "safe_message",
+            "The workflow step failed.",
+        )
+    )
+
+
 def _duration_ms(started: float) -> int:
     return max(0, round((monotonic() - started) * 1000))
 
 
-def _safe_error_message(exc: Exception) -> str:
-    if isinstance(exc, ToolExecutionError):
-        return exc.safe_message
-    return "The workflow step failed."
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _optional_int(value: object) -> int | None:
+    return value if isinstance(value, int) and value >= 0 else None

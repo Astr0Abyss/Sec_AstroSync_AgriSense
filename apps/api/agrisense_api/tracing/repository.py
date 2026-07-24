@@ -24,6 +24,12 @@ class RunTraceRecord:
     safe_output: dict[str, Any] = field(default_factory=dict)
     error_code: str | None = None
     error_message: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    fallback_reason: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    latency_ms: int | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -58,6 +64,15 @@ class TraceRepository(Protocol):
 
     async def get_run(self, run_id: UUID) -> RunTraceRecord | None: ...
 
+    async def get_waiting_run(self, conversation_id: UUID) -> RunTraceRecord | None: ...
+
+    async def update_safe_input(
+        self,
+        run_id: UUID,
+        *,
+        safe_input: dict[str, Any],
+    ) -> RunTraceRecord: ...
+
     async def update_run(
         self,
         run_id: UUID,
@@ -66,6 +81,12 @@ class TraceRepository(Protocol):
         safe_output: dict[str, Any] | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
+        provider: str | None = None,
+        model_name: str | None = None,
+        fallback_reason: str | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        latency_ms: int | None = None,
     ) -> RunTraceRecord: ...
 
     async def start_step(
@@ -102,6 +123,12 @@ def _run_record(model: AgentRun) -> RunTraceRecord:
         safe_output=model.safe_output,
         error_code=model.error_code,
         error_message=model.error_message,
+        provider=model.provider,
+        model=model.model,
+        fallback_reason=model.fallback_reason,
+        input_tokens=model.input_tokens,
+        output_tokens=model.output_tokens,
+        latency_ms=model.latency_ms,
         started_at=model.started_at,
         completed_at=model.completed_at,
         created_at=model.created_at,
@@ -156,6 +183,29 @@ class SqlTraceRepository:
         model = await self._session.get(AgentRun, run_id)
         return _run_record(model) if model is not None else None
 
+    async def get_waiting_run(self, conversation_id: UUID) -> RunTraceRecord | None:
+        model = await self._session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.conversation_id == conversation_id,
+                AgentRun.status == AgentRunStatus.WAITING_FOR_INPUT.value,
+            )
+            .order_by(AgentRun.created_at.desc())
+            .limit(1)
+        )
+        return _run_record(model) if model is not None else None
+
+    async def update_safe_input(
+        self,
+        run_id: UUID,
+        *,
+        safe_input: dict[str, Any],
+    ) -> RunTraceRecord:
+        model = await self._require_run(run_id)
+        model.safe_input = safe_input
+        await self._session.commit()
+        return _run_record(model)
+
     async def update_run(
         self,
         run_id: UUID,
@@ -164,6 +214,12 @@ class SqlTraceRepository:
         safe_output: dict[str, Any] | None = None,
         error_code: str | None = None,
         error_message: str | None = None,
+        provider: str | None = None,
+        model_name: str | None = None,
+        fallback_reason: str | None = None,
+        input_tokens: int | None = None,
+        output_tokens: int | None = None,
+        latency_ms: int | None = None,
     ) -> RunTraceRecord:
         model = await self._require_run(run_id)
         now = datetime.now(UTC)
@@ -176,6 +232,18 @@ class SqlTraceRepository:
             model.safe_output = safe_output
         model.error_code = error_code
         model.error_message = error_message
+        if provider is not None:
+            model.provider = provider
+        if model_name is not None:
+            model.model = model_name
+        if fallback_reason is not None:
+            model.fallback_reason = fallback_reason
+        if input_tokens is not None:
+            model.input_tokens = input_tokens
+        if output_tokens is not None:
+            model.output_tokens = output_tokens
+        if latency_ms is not None:
+            model.latency_ms = latency_ms
         await self._session.commit()
         return _run_record(model)
 

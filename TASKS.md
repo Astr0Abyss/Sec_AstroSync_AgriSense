@@ -54,20 +54,21 @@ Production was not accessed or changed.
 
 ## Phase 2 — Database, checkpointing, and memory
 
-- [ ] Add LangGraph Postgres checkpointer setup
-- [ ] Use `conversation_id` as graph `thread_id`
-- [ ] Implement repositories for users/farms/farm_profiles
-- [-] Implement repositories for conversations/messages/summaries
-- [-] Implement long-term memory fact/history persistence
+- [x] Add LangGraph Postgres checkpointer setup
+- [x] Use `conversation_id` as graph `thread_id`
+- [-] Implement repositories for users/farms/farm_profiles (Tier 0 context
+  load/update is complete; shell-creation HTTP routes remain)
+- [x] Implement Tier 0 repositories for conversations/messages/summaries
+- [x] Implement long-term confirmed farmer-memory persistence
 - [x] Add typed conversation-summary and confirmed-fact repository foundations
 - [x] Verify PostgreSQL memory isolation by user and farm on Neon development
 - [x] Implement agent run/step trace repository and skeleton workflow capture
-- [ ] Implement weather snapshot persistence
-- [ ] Implement crop recommendation persistence
-- [ ] Implement season plan/activity persistence
-- [ ] Implement financial projection persistence
+- [x] Implement weather snapshot persistence
+- [x] Implement crop recommendation persistence
+- [x] Implement season plan/activity persistence
+- [x] Implement financial projection persistence
 - [ ] Add demo farmer seed
-- [ ] Add short-term resume test
+- [x] Add in-memory and Neon PostgreSQL short-term resume tests
 - [x] Add long-term memory retrieval/isolation tests
 
 ## Phase 3 — RAG foundation
@@ -85,7 +86,7 @@ Production was not accessed or changed.
 - [x] Preserve source, year, unit, validation, location, and citation metadata
 - [x] Verify filtered pgvector retrieval with a real development smoke test
 - [ ] Add 20-query retrieval evaluation set
-- [ ] Add unsupported-answer/low-confidence behavior
+- [x] Add threshold-based low-confidence warning behavior
 
 ## Phase 4 — External tools and deterministic engines
 
@@ -101,26 +102,30 @@ Production was not accessed or changed.
 - [x] Implement deterministic weather-risk flags
 - [x] Add unit normalization for acre/hectare, kg, BDT, mm, Celsius
 - [x] Add transparent formulas, assumptions, score components, and source IDs
+- [x] Wire real location, weather, RAG, ranking, finance, and calendar services
+  into the controlled graph
 - [-] Add crop-specific structured soil compatibility records; current ranking
   uses an explicit neutral soil component rather than inventing agronomic mappings
 
 ## Phase 5 — LangGraph Tier 0 flow
 
 - [x] Define the bounded intake/trace `AgriSenseState` skeleton
-- [ ] Implement context loader
-- [ ] Implement structured intake extraction
+- [x] Implement relational context loader
+- [x] Implement structured intake extraction with configured lightweight model
 - [x] Implement required-field detector
 - [x] Implement one-field targeted follow-up node
-- [ ] Implement weather node
-- [ ] Implement RAG retrieval node
-- [ ] Implement crop ranking node
-- [ ] Implement crop selection interrupt/resume
-- [ ] Implement season planning node
-- [ ] Implement financial projection node
-- [ ] Implement explainability/final response node
-- [ ] Implement persistence node
-- [ ] Add loop, step, timeout, and retry limits
-- [x] Stream safe trace events for the intake/mock-tool skeleton
+- [x] Implement location confirmation and live weather nodes
+- [x] Implement Neon RAG retrieval nodes
+- [x] Implement deterministic crop ranking node
+- [x] Implement crop selection interrupt/resume on the same conversation thread
+- [x] Implement deterministic season planning node
+- [x] Implement deterministic financial projection node
+- [x] Implement strongest-configured-model explainability/final response node
+- [x] Implement relational result and memory persistence node
+- [x] Add graph-step, tool-call, total timeout, provider timeout, and retry limits
+- [x] Stream all required safe Tier 0 milestone events plus node/tool trace events
+- [x] Add configured primary/fallback model routing and safe all-provider failure
+- [x] Persist provider, model, latency, token counts when available, and fallback reason
 
 ### Independent intake/trace backend phase
 
@@ -131,7 +136,8 @@ Production was not accessed or changed.
 - [x] Add agent run, status, SSE, and trace routes
 - [x] Add typed deterministic mocks for weather, crop ranking, calendar, and finance
 - [x] Verify missing/complete intake, routing, SSE order, trace creation, and tool failure
-- [ ] Replace mocks only in their dedicated later phases; no mock output is valid agronomic advice
+- [x] Replace graph mocks with real typed service adapters; automated tests mock
+  only model/provider boundaries and retain the real deterministic engines
 
 ## Phase 6 — Frontend Tier 0
 
@@ -150,8 +156,8 @@ Production was not accessed or changed.
 
 ## Phase 7 — Integration and production
 
-- [ ] End-to-end local flow
-- [ ] End-to-end development database flow
+- [x] End-to-end local backend flow with crop interrupt/resume and ordered SSE
+- [x] End-to-end development database persistence/checkpoint flow
 - [ ] Deploy FastAPI to VPS beside test service
 - [ ] Configure production systemd unit
 - [ ] Update Nginx upstream

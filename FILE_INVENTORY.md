@@ -1,7 +1,8 @@
 # File Inventory
 
 This inventory lists the intentional, non-ignored repository files through the
-Phase 3 RAG/memory foundation, location/weather APIs, and deterministic engines.
+Phase 3 RAG/memory foundation, location/weather APIs, deterministic engines,
+and the Tier 0 LangGraph backend pipeline.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -36,8 +37,12 @@ through `.gitignore`.
 - `apps/api/agrisense_api/api/routes/location.py`
 - `apps/api/agrisense_api/api/routes/weather.py`
 - `apps/api/agrisense_api/agent/__init__.py`
+- `apps/api/agrisense_api/agent/checkpoint.py`
+- `apps/api/agrisense_api/agent/context.py`
 - `apps/api/agrisense_api/agent/intake.py`
+- `apps/api/agrisense_api/agent/model_routing.py`
 - `apps/api/agrisense_api/agent/routing.py`
+- `apps/api/agrisense_api/agent/services.py`
 - `apps/api/agrisense_api/agent/state.py`
 - `apps/api/agrisense_api/agent/workflow.py`
 - `apps/api/agrisense_api/core/__init__.py`
@@ -104,6 +109,7 @@ through `.gitignore`.
 - `apps/api/tests/support/__init__.py`
 - `apps/api/tests/support/tracing.py`
 - `apps/api/tests/support/crop_engines.py`
+- `apps/api/tests/support/tier0.py`
 - `apps/api/tests/test_agent_workflow.py`
 - `apps/api/tests/test_config.py`
 - `apps/api/tests/test_crop_ranking_engine.py`
@@ -116,12 +122,15 @@ through `.gitignore`.
 - `apps/api/tests/test_intent_routing.py`
 - `apps/api/tests/test_location.py`
 - `apps/api/tests/test_memory_repository.py`
+- `apps/api/tests/test_model_routing.py`
 - `apps/api/tests/test_calendar_engine.py`
 - `apps/api/tests/test_phase3_handoff.py`
 - `apps/api/tests/test_rag_retrieval.py`
 - `apps/api/tests/test_real_database_readiness.py`
 - `apps/api/tests/test_real_deterministic_engines.py`
+- `apps/api/tests/test_real_langgraph_checkpoint.py`
 - `apps/api/tests/test_real_memory_repository.py`
+- `apps/api/tests/test_real_tier0_persistence.py`
 - `apps/api/tests/test_weather.py`
 - `apps/api/tests/test_weather_risk_engine.py`
 

@@ -1,10 +1,12 @@
 from fastapi import APIRouter
 
+from agrisense_api.api.routes.agent import conversation_router
 from agrisense_api.api.routes.agent import router as agent_router
 from agrisense_api.api.routes.location import router as location_router
 from agrisense_api.api.routes.weather import router as weather_router
 
 api_router = APIRouter()
 api_router.include_router(agent_router)
+api_router.include_router(conversation_router)
 api_router.include_router(location_router)
 api_router.include_router(weather_router)

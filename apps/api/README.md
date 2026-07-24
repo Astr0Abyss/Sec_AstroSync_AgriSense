@@ -1,11 +1,10 @@
 # AgriSense API
 
-The API contains the async FastAPI/Neon foundation, a bounded LangGraph intake
-and trace skeleton, the Phase 3 seven-crop RAG/memory foundation, and standalone
-Bangladesh location/weather APIs. The RAG and real provider services are not
-yet wired into the agent graph. Typed deterministic crop ranking, finance,
-season-calendar, and weather-risk services are available under
-`agrisense_api.engines` but remain outside the graph and HTTP API.
+The API contains the async FastAPI/Neon foundation, the Phase 3 seven-crop
+RAG/memory foundation, standalone Bangladesh location/weather APIs, the
+deterministic engines, and the controlled Tier 0 LangGraph backend pipeline.
+The graph uses the real location, weather, pgvector retrieval, crop-ranking,
+finance, calendar, memory, persistence, and trace services.
 
 ## Requirements
 
@@ -13,6 +12,7 @@ season-calendar, and weather-risk services are available under
 - A pooled Neon PostgreSQL URL in `DATABASE_URL` for runtime traffic
 - `vector` and `pgcrypto` installed in the selected Neon database
 - An OpenAI key for real `text-embedding-3-large` ingestion and retrieval
+- At least the configured intake/final model providers and fallback provider
 - Internet access for optional live Nominatim and Open-Meteo requests
 
 Settings prioritize process environment variables and also support an ignored
@@ -51,11 +51,39 @@ The routes are:
 - `GET /api/v1/agent/runs/{run_id}`: read safe run status and output
 - `GET /api/v1/agent/runs/{run_id}/events`: execute/replay ordered SSE progress
 - `GET /api/v1/agent/runs/{run_id}/trace`: read safe ordered run/step trace
+- `POST /api/v1/conversations/{conversation_id}/confirm-location`: resume an
+  ambiguous-location checkpoint with one offered candidate
+- `POST /api/v1/conversations/{conversation_id}/select-crop`: resume the same
+  conversation/thread with one offered ranked crop
 
-The agent routes require the proposed initial migration and an existing
-conversation row. Opening the SSE route executes a queued run. Incomplete
-intake asks one question for the highest-priority missing field; complete
-intake only reaches explicitly mocked downstream tools.
+The agent routes require the application migrations, official LangGraph
+PostgreSQL checkpoint tables, and an existing conversation row. Opening the SSE
+route executes a queued run. Incomplete intake asks one question for the
+highest-priority missing field. Complete intake confirms location, fetches
+weather and evidence, ranks three crops, then interrupts for the farmer's crop
+selection. The selection route queues `Command(resume=...)`; reopening the same
+run stream continues the same `conversation_id` thread through calendar,
+finance, explanation, and persistence.
+
+The required milestone event names are `intake_started`,
+`missing_fields_detected`, `location_confirmed`, `weather_fetched`,
+`rag_retrieved`, `crops_ranked`, `crop_selection_required`,
+`season_plan_created`, `finance_calculated`, `completed`, and `failed`.
+Safe node/tool events are also emitted and persisted for judge-visible trace.
+
+`DATABASE_URL_DIRECT` is used only by the idempotent
+`setup_postgres_checkpointer` administration function. Runtime checkpoint
+reads/writes use pooled `DATABASE_URL`. The setup creates only the official
+LangGraph-managed checkpoint tables and is verified against Neon development;
+it does not run Alembic or alter application tables.
+
+Model routing is environment configured. Intake uses
+`AGENT_INTAKE_PROVIDER`, final explanation uses `AGENT_FINAL_PROVIDER`, and
+valid transient provider failures may use `AGENT_FALLBACK_PROVIDER`. Each
+provider call has a bounded timeout and at most one retry. Structured Pydantic
+outputs are required. All-provider failure returns a safe classified result.
+The final model receives immutable deterministic outputs and cannot call or
+replace the scoring, finance, or date engines.
 
 Location search uses an identifying, configurable `NOMINATIM_USER_AGENT`,
 successful-result caching, and the public-service one-request-per-second
@@ -78,9 +106,10 @@ never returns a database URL, host, username, password, or API key.
 .\.venv\Scripts\python -m pytest
 ```
 
-The real-database readiness test skips automatically when `DATABASE_URL` is
-absent. The memory integration test also skips without `DATABASE_URL` and
-creates then deletes isolated development-only fixtures.
+The real-database, memory, checkpointer, deterministic-engine, and Tier 0
+persistence tests skip automatically when approved Neon development URLs are
+absent. Development integration fixtures and checkpoints are deleted after
+verification.
 The location/weather suites mock both public providers. Their combined live
 smoke test is opt-in with `AGRISENSE_RUN_LIVE_TESTS=1`.
 
@@ -126,8 +155,9 @@ transparent neutral component until sourced relational records are added.
 The season-calendar engine uses structured planting windows, maturity ranges,
 fertilizer totals, and irrigation offsets. The preparation lead time and
 season-total fertilizer planning anchor are explicit deterministic assumptions.
-No engine is wired into LangGraph, persistence routes, or the frontend in this
-branch.
+All four engines are wired into the LangGraph backend. Recommendation,
+weather-snapshot, season-plan/activity, finance, memory, and trace records are
+persisted after a successful resumed run. The frontend remains unchanged.
 
 ## Database conventions
 

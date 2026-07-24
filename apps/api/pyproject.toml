@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "agrisense-api"
 version = "0.1.0"
-description = "Phase 1 FastAPI foundation for AgriSense AI"
+description = "Tier 0 FastAPI and LangGraph backend for AgriSense AI"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -13,6 +13,7 @@ dependencies = [
   "fastapi>=0.115,<1",
   "httpx>=0.28,<1",
   "langgraph>=1.0,<2",
+  "langgraph-checkpoint-postgres>=3.1,<4",
   "pgvector>=0.3.6,<1",
   "pydantic>=2.10,<3",
   "pydantic-settings>=2.7,<3",

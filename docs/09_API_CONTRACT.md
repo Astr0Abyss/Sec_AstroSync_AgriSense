@@ -57,7 +57,8 @@ Request:
 
 `intake` is optional and contains only values explicitly supplied or previously
 confirmed. `farm_size`, when present, is `{ "value": 2, "unit": "acre" }`.
-The intake/trace foundation does not extract these values with an LLM yet.
+`confirmed_location` and `planting_date` are optional. The graph uses structured
+model output only to extract explicit values and never guesses missing fields.
 
 Response:
 
@@ -75,28 +76,25 @@ Returns final/safe status and result.
 
 ### `GET /api/v1/agent/runs/{run_id}/events`
 
-SSE stream containing safe events:
+SSE streams the required Tier 0 milestones:
 
 ```text
-run.started
-node.started
-node.completed
-node.failed
-tool.started
-tool.completed
-tool.failed
-retrieval.completed
-calculation.completed
-input.required
-run.completed
-run.failed
+intake_started
+missing_fields_detected
+location_confirmed
+weather_fetched
+rag_retrieved
+crops_ranked
+crop_selection_required
+season_plan_created
+finance_calculated
+completed
+failed
 ```
 
-The current foundation executes queued runs when this stream is opened and
-replays persisted safe trace events after termination. The standalone
-location/weather APIs are real, but weather, crop ranking, finance, and
-calendar events inside the agent graph remain explicitly mocked until their
-integration phases.
+Safe node/tool/input/terminal events are emitted in addition to these
+milestones. Opening the stream executes a queued initial or resumed run.
+Terminated runs replay their persisted trace boundary.
 
 ## Location
 
@@ -148,7 +146,24 @@ Allows explicit correction of profile fields. Corrections are recorded in histor
 }
 ```
 
-Resumes the interrupted graph thread.
+Validates that the crop was offered, queues `Command(resume=...)`, and returns
+the existing run ID and stream URL. Reopen that stream to continue the same
+`conversation_id` checkpoint thread.
+
+### `POST /api/v1/conversations/{conversation_id}/confirm-location`
+
+```json
+{
+  "location": {
+    "display_name": "Rangpur Sadar, Rangpur, Bangladesh",
+    "latitude": 25.7439,
+    "longitude": 89.2752,
+    "provider": "Nominatim / OpenStreetMap"
+  }
+}
+```
+
+Only a candidate offered by the interrupted graph is accepted.
 
 ## Season plan
 

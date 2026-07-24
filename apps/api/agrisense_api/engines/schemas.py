@@ -12,6 +12,8 @@ from agrisense_api.schemas.common import APIModel
 class AreaUnit(StrEnum):
     ACRE = "acre"
     HECTARE = "hectare"
+    BIGHA = "bigha"
+    DECIMAL = "decimal"
 
 
 class WaterAvailability(StrEnum):

@@ -1,30 +1,54 @@
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 from uuid import uuid4
 
 from httpx import ASGITransport, AsyncClient
+from langgraph.checkpoint.memory import InMemorySaver
 
-from agrisense_api.api.routes.agent import get_tool_registry
+from agrisense_api.agent.checkpoint import get_graph_checkpointer
+from agrisense_api.agent.context import (
+    ConversationContext,
+    InMemoryConversationContextRepository,
+)
+from agrisense_api.agent.model_routing import ModelRouter
+from agrisense_api.api.routes.agent import (
+    get_agent_services,
+    get_context_repository,
+    get_model_router,
+)
 from agrisense_api.core.config import Settings
 from agrisense_api.main import create_app
-from agrisense_api.tools.mocks import get_mock_tool_registry
+from agrisense_api.schemas.intake import FarmerIntake
 from agrisense_api.tracing.repository import get_trace_repository
+from tests.support.tier0 import (
+    ScriptedModelProvider,
+    Tier0TestServices,
+    retryable_timeout,
+)
 from tests.support.tracing import MemoryTraceRepository
 
 
-def _complete_payload(message: str = "Recommend crops") -> dict[str, Any]:
+def _complete_payload(conversation_id: str) -> dict[str, Any]:
     return {
-        "conversation_id": str(uuid4()),
-        "message": message,
+        "conversation_id": conversation_id,
+        "message": "Recommend crops for my complete farm profile.",
         "language": "en",
+        "planting_date": "2026-11-15",
+        "confirmed_location": {
+            "display_name": "Rangpur, Bangladesh",
+            "latitude": 25.7439,
+            "longitude": 89.2752,
+            "provider": "farmer-confirmed",
+        },
         "intake": {
             "location": "Rangpur",
             "farm_size": {"value": 2, "unit": "acre"},
             "soil_type": "loam",
-            "water_availability": "shallow tube well",
+            "water_availability": "reliable tube well",
             "budget": 75000,
             "target_season": "Rabi",
         },
@@ -34,17 +58,51 @@ def _complete_payload(message: str = "Recommend crops") -> dict[str, Any]:
 @asynccontextmanager
 async def _agent_client(
     *,
-    weather_should_fail: bool = False,
-) -> AsyncIterator[tuple[AsyncClient, MemoryTraceRepository]]:
+    services: Tier0TestServices | None = None,
+    primary: ScriptedModelProvider | None = None,
+    fallback: ScriptedModelProvider | None = None,
+) -> AsyncIterator[
+    tuple[
+        AsyncClient,
+        MemoryTraceRepository,
+        InMemoryConversationContextRepository,
+        Tier0TestServices,
+    ]
+]:
+    conversation_id = uuid4()
+    user_id = uuid4()
+    farm_id = uuid4()
     repository = MemoryTraceRepository()
+    context_repository = InMemoryConversationContextRepository(
+        ConversationContext(
+            conversation_id=conversation_id,
+            user_id=user_id,
+            farm_id=farm_id,
+            intake=FarmerIntake(),
+        )
+    )
+    real_engines = services or Tier0TestServices()
+    primary_provider = primary or ScriptedModelProvider("primary")
+    fallback_provider = fallback or ScriptedModelProvider("fallback")
+    models = ModelRouter(
+        providers={"primary": primary_provider, "fallback": fallback_provider},
+        intake_provider="primary",
+        final_provider="primary",
+        fallback_provider="fallback",
+        timeout_seconds=1,
+        max_attempts=1,
+    )
+    checkpointer = InMemorySaver()
     app = create_app(Settings(app_env="test", database_url=None))
     app.dependency_overrides[get_trace_repository] = lambda: repository
-    app.dependency_overrides[get_tool_registry] = lambda: get_mock_tool_registry(
-        weather_should_fail=weather_should_fail
-    )
+    app.dependency_overrides[get_context_repository] = lambda: context_repository
+    app.dependency_overrides[get_agent_services] = lambda: real_engines
+    app.dependency_overrides[get_model_router] = lambda: models
+    app.dependency_overrides[get_graph_checkpointer] = lambda: checkpointer
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
-        yield client, repository
+        client.headers["x-test-conversation-id"] = str(conversation_id)
+        yield client, repository, context_repository, real_engines
 
 
 def _event_names(response_text: str) -> list[str]:
@@ -60,7 +118,7 @@ async def _create_and_stream(
     payload: dict[str, Any],
 ) -> tuple[str, list[str]]:
     create_response = await client.post("/api/v1/agent/runs", json=payload)
-    assert create_response.status_code == 202
+    assert create_response.status_code == 202, create_response.text
     run_id = create_response.json()["run_id"]
     stream_response = await client.get(f"/api/v1/agent/runs/{run_id}/events")
     assert stream_response.status_code == 200
@@ -68,65 +126,222 @@ async def _create_and_stream(
     return run_id, _event_names(stream_response.text)
 
 
-async def test_sse_event_order_for_complete_intake() -> None:
-    async with _agent_client() as (client, _):
-        _, events = await _create_and_stream(client, _complete_payload())
-
-    assert events[0] == "run.started"
-    assert events[-1] == "run.completed"
-    assert events.index("node.started") < events.index("tool.started")
-    assert events.index("tool.started") < events.index("tool.completed")
-    assert events.index("tool.completed") < events.index("run.completed")
-    assert events.count("tool.started") == 2
-    assert events.count("tool.completed") == 2
+def _conversation_id(client: AsyncClient) -> str:
+    return client.headers["x-test-conversation-id"]
 
 
-async def test_trace_creation_for_missing_intake() -> None:
-    payload = {
-        "conversation_id": str(uuid4()),
-        "message": "I want farming advice",
-        "intake": {"location": "Rangpur"},
-    }
-    async with _agent_client() as (client, repository):
+async def test_incomplete_intake_asks_one_targeted_follow_up() -> None:
+    async with _agent_client() as (client, _, context, services):
+        payload = {
+            "conversation_id": _conversation_id(client),
+            "message": "I farm in Rangpur.",
+            "intake": {"location": "Rangpur"},
+        }
         run_id, events = await _create_and_stream(client, payload)
-        trace_response = await client.get(f"/api/v1/agent/runs/{run_id}/trace")
+        run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
 
+    assert "intake_started" in events
+    assert "missing_fields_detected" in events
     assert events[-1] == "input.required"
-    assert trace_response.status_code == 200
-    trace = trace_response.json()
-    assert trace["run"]["status"] == "waiting_for_input"
-    assert [step["name"] for step in trace["steps"]] == [
-        "route_intent",
-        "detect_missing",
-        "ask_followup",
+    assert run["status"] == "waiting_for_input"
+    assert run["safe_output"]["requested_field"] == "farm_size"
+    assert len(run["safe_output"]["missing_fields"]) == 5
+    assert services.calls == []
+    assert len(context.waiting_states) == 1
+
+
+async def test_complete_intake_can_be_extracted_from_fake_structured_model() -> None:
+    provider = ScriptedModelProvider(
+        "primary",
+        intake_payload={
+            "location": "Rangpur",
+            "farm_size": {"value": 2, "unit": "acre"},
+            "soil_type": "loam",
+            "water_availability": "reliable tube well",
+            "budget": 75000,
+            "target_season": "Rabi",
+        },
+    )
+    async with _agent_client(primary=provider) as (client, _, _, _):
+        payload = {
+            "conversation_id": _conversation_id(client),
+            "message": "All six required farm facts are stated explicitly.",
+            "planting_date": "2026-11-15",
+            "confirmed_location": {
+                "display_name": "Rangpur, Bangladesh",
+                "latitude": 25.7439,
+                "longitude": 89.2752,
+                "provider": "farmer-confirmed",
+            },
+            "intake": {},
+        }
+        run_id, events = await _create_and_stream(client, payload)
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert waiting["safe_output"]["type"] == "crop_selection"
+    assert "missing_fields_detected" in events
+    assert "crops_ranked" in events
+
+
+async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow() -> None:
+    async with _agent_client() as (client, repository, context, services):
+        conversation_id = _conversation_id(client)
+        run_id, first_events = await _create_and_stream(
+            client,
+            _complete_payload(conversation_id),
+        )
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        selected_crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+
+        selection = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": selected_crop_id},
+        )
+        assert selection.status_code == 202
+        assert selection.json()["run_id"] == run_id
+        second_stream = await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        second_events = _event_names(second_stream.text)
+        final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        trace = (await client.get(f"/api/v1/agent/runs/{run_id}/trace")).json()
+
+    assert waiting["status"] == "waiting_for_input"
+    assert "crop_selection_required" in first_events
+    assert first_events[-1] == "input.required"
+    assert second_events[-2:] == ["completed", "run.completed"]
+    milestones = first_events + second_events
+    ordered = [
+        "intake_started",
+        "missing_fields_detected",
+        "location_confirmed",
+        "weather_fetched",
+        "rag_retrieved",
+        "crops_ranked",
+        "crop_selection_required",
+        "season_plan_created",
+        "finance_calculated",
+        "completed",
     ]
+    assert [event for event in milestones if event in ordered] == ordered
+    assert final["status"] == "completed"
+    assert final["safe_output"]["selected_crop_id"] == selected_crop_id
+    assert len(final["safe_output"]["crop_ranking"]["ranked_crops"]) == 3
+    assert final["safe_output"]["season_plan"]["activities"]
+    assert DecimalString(final["safe_output"]["finance"]["total_cost_bdt"]) > 0
+    assert final["provider"] == "primary"
+    assert services.calls == [
+        "weather",
+        "rag",
+        "ranking",
+        "rag",
+        "calendar",
+        "finance",
+    ]
+    assert len(context.waiting_states) == 1
+    assert len(context.completed_states) == 1
+    assert trace["steps"]
+    assert any(step["step_type"] == "calculation" for step in trace["steps"])
     assert all(step["status"] == "completed" for step in trace["steps"])
     assert len(repository.runs) == 1
-    assert len(repository.steps) == 3
-    assert trace["run"]["safe_output"]["requested_field"] == "farm_size"
 
 
-async def test_tool_failure_marks_step_and_run_failed() -> None:
-    async with _agent_client(weather_should_fail=True) as (client, _):
-        run_id, events = await _create_and_stream(client, _complete_payload())
-        trace_response = await client.get(f"/api/v1/agent/runs/{run_id}/trace")
+async def test_low_confidence_rag_preserves_calculations_and_warns() -> None:
+    services = Tier0TestServices(rag_score=0.1)
+    async with _agent_client(services=services) as (client, _, _, _):
+        conversation_id = _conversation_id(client)
+        run_id, _ = await _create_and_stream(client, _complete_payload(conversation_id))
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+        await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": crop_id},
+        )
+        await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
 
-    trace = trace_response.json()
-    assert events[-3:] == ["tool.failed", "node.failed", "run.failed"]
-    assert trace["run"]["status"] == "failed"
-    assert trace["run"]["error_code"] == "mock_failure"
-    weather_steps = [
-        step for step in trace["steps"] if step["name"] in {"fetch_weather_mock", "weather.mock"}
-    ]
-    assert [step["status"] for step in weather_steps] == ["failed", "failed"]
-    assert "temperature_c" not in trace["run"]["safe_output"]
+    assert final["status"] == "completed"
+    assert "below the configured threshold" in final["safe_output"]["evidence_warning"]
+    assert final["safe_output"]["finance"]["formula_version"] == "deterministic-finance-v1"
 
 
-async def test_run_creation_redacts_contact_values() -> None:
-    payload = _complete_payload("Recommend crops; call 01712345678 or farmer@example.com")
-    async with _agent_client() as (client, repository):
+async def test_weather_failure_is_safe_and_stops_downstream_tools() -> None:
+    services = Tier0TestServices(weather_failure=True)
+    async with _agent_client(services=services) as (client, _, _, _):
+        run_id, events = await _create_and_stream(
+            client,
+            _complete_payload(_conversation_id(client)),
+        )
+        run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert events[-2:] == ["failed", "run.failed"]
+    assert run["status"] == "failed"
+    assert run["error_code"] == "weather_unavailable"
+    assert services.calls == ["weather"]
+
+
+async def test_ambiguous_location_requires_confirmation_before_weather() -> None:
+    services = Tier0TestServices(ambiguous_location=True)
+    async with _agent_client(services=services) as (client, _, _, _):
+        conversation_id = _conversation_id(client)
+        payload = _complete_payload(conversation_id)
+        payload.pop("confirmed_location")
+        run_id, events = await _create_and_stream(client, payload)
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        candidate = waiting["safe_output"]["candidates"][0]
+        response = await client.post(
+            f"/api/v1/conversations/{conversation_id}/confirm-location",
+            json={
+                "location": {
+                    "display_name": candidate["display_name"],
+                    "latitude": candidate["latitude"],
+                    "longitude": candidate["longitude"],
+                    "provider": "Nominatim / OpenStreetMap",
+                }
+            },
+        )
+        assert response.status_code == 202
+        crop_stream = await client.get(f"/api/v1/agent/runs/{run_id}/events")
+
+    assert events[-1] == "input.required"
+    assert waiting["safe_output"]["type"] == "location_confirmation"
+    assert "location_confirmed" in _event_names(crop_stream.text)
+    assert services.calls[:4] == ["location", "weather", "rag", "ranking"]
+
+
+async def test_all_model_providers_failure_is_sanitized() -> None:
+    primary = ScriptedModelProvider("primary", fail=retryable_timeout())
+    fallback = ScriptedModelProvider("fallback", fail=retryable_timeout())
+    async with _agent_client(primary=primary, fallback=fallback) as (client, _, _, _):
+        payload = {
+            "conversation_id": _conversation_id(client),
+            "message": "Please advise me.",
+            "intake": {},
+        }
+        run_id, events = await _create_and_stream(client, payload)
+        run = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    assert events[-2:] == ["failed", "run.failed"]
+    assert run["error_code"] == "all_model_providers_failed"
+    serialized = json.dumps(run)
+    assert "api_key" not in serialized
+    assert "authorization" not in serialized.casefold()
+
+
+async def test_trace_and_outputs_do_not_leak_contact_or_secret_values() -> None:
+    async with _agent_client() as (client, repository, _, _):
+        payload = _complete_payload(_conversation_id(client))
+        payload["message"] = (
+            "Recommend crops; call 01712345678 or farmer@example.com. "
+            "OPENAI_API_KEY=never-store-this"
+        )
         create_response = await client.post("/api/v1/agent/runs", json=payload)
 
     assert create_response.status_code == 202
-    safe_message = next(iter(repository.runs.values())).safe_input["message"]
-    assert safe_message == "Recommend crops; call [redacted-phone] or [redacted-email]"
+    safe_input = next(iter(repository.runs.values())).safe_input
+    serialized = json.dumps(safe_input)
+    assert "01712345678" not in serialized
+    assert "farmer@example.com" not in serialized
+    assert "never-store-this" not in serialized
+
+
+def DecimalString(value: object) -> float:
+    return float(str(value))

@@ -4,31 +4,41 @@
 
 Use a deterministic graph around an LLM, not an LLM around an uncontrolled collection of agents.
 
-## State
+## Implemented state
 
 ```python
 class AgriSenseState(TypedDict, total=False):
     conversation_id: str
     user_id: str
     farm_id: str
-    messages: list
-    farmer_profile: dict
+    run_id: str
+    message: str
+    language: str
+    intake: dict
+    memory_summary: str | None
     missing_fields: list[str]
-    normalized_location: dict
-    weather_snapshot: dict
+    confirmed_location: dict
+    location_candidates: list[dict]
+    weather_result: dict
+    weather_observation: dict
     rag_evidence: list[dict]
-    crop_candidates: list[dict]
+    rag_confident: bool
+    crop_ranking_result: dict
     selected_crop_id: str | None
-    season_plan: dict | None
-    financial_projection: dict | None
-    trace_events: list[dict]
+    selected_crop_evidence: list[dict]
+    planting_date: str | None
+    calendar_result: dict
+    finance_result: dict
+    model_calls: list[dict]
+    pending_input: dict | None
     current_stage: str
-    retry_count: int
     errors: list[dict]
-    final_response: dict | None
+    final_response: dict
 ```
 
-Codex should replace the illustrative type with validated project schemas.
+The state is implemented in `agent/state.py`. Every complex value is validated
+through the project Pydantic schemas before use and remains serializable by the
+PostgreSQL checkpointer.
 
 ## Tier 0 graph
 
@@ -41,15 +51,16 @@ flowchart TD
     FQ --> P[Persist message/state]
     P --> E([END: wait for farmer])
 
-    DM -->|Complete| GEO[Geocode location]
+    DM -->|Complete| GEO[Use confirmed location or geocode]
+    GEO -->|Ambiguous| LI[Interrupt: confirm location]
+    LI --> GEO2[Validate offered candidate]
+    GEO2 --> WX
     GEO --> WX[Fetch live weather]
     WX --> RET[Retrieve agronomic evidence]
     RET --> CR[Deterministic crop scoring]
-    CR --> PC[Present top 3 crops]
-    PC -->|No selection| I[Interrupt: request crop selection]
+    CR --> I[Interrupt: request crop selection]
     I --> E2([END: wait for farmer])
-
-    PC -->|Selected| RET2[Retrieve crop-specific plan evidence]
+    E2 -->|POST selection + same thread| RET2[Retrieve crop-specific plan evidence]
     RET2 --> SP[Build dated season plan]
     SP --> FP[Calculate financial projection]
     FP --> EX[Generate cited explanation]
@@ -62,14 +73,15 @@ flowchart TD
 
 ### `load_context`
 
-- Load exact farm profile from relational tables.
-- Load current graph checkpoint by thread.
+- Load exact conversation, farm, profile, and latest summary from relational tables.
+- LangGraph loads the current graph checkpoint by `conversation_id`.
 - Load compact recent messages and summary.
 - Do not embed or semantically infer exact required fields.
 
 ### `extract_intake`
 
-- Use structured output to extract only values explicitly stated.
+- Use the configured lightweight provider and `IntakeExtraction` structured output.
+- Merge only non-null explicit values; supplied/confirmed values take precedence.
 - Record confidence and source message.
 - Normalize units but preserve original text.
 
@@ -80,13 +92,15 @@ flowchart TD
 
 ### `ask_followup`
 
-- LLM generates one concise question for the highest-priority missing fields.
+- Deterministic wording asks one concise question for the highest-priority field.
 - No tools are called.
 
 ### `geocode_location`
 
 - Use cache first.
 - Use a real provider only when necessary.
+- A single candidate may proceed; multiple candidates interrupt for explicit
+  confirmation and accept only one offered coordinate pair.
 - Save coordinates, label, provider, and timestamp.
 
 ### `fetch_weather`
@@ -100,6 +114,9 @@ flowchart TD
 - Build query from crop/season/soil/water/task.
 - Apply metadata filters.
 - Retrieve candidate chunks and produce a trace record.
+- Compare the highest similarity with `RAG_MIN_SIMILARITY`.
+- Low confidence preserves deterministic results but adds a source-review
+  warning; the explainer must not invent unsupported agronomy.
 
 ### `rank_crops`
 
@@ -109,8 +126,10 @@ flowchart TD
 
 ### `request_crop_selection`
 
-- Human-in-the-loop interrupt.
-- Resume same thread after selection.
+- LangGraph `interrupt()` exposes only the three offered crop IDs.
+- `POST /api/v1/conversations/{conversation_id}/select-crop` validates the
+  offered crop and queues `Command(resume=...)`.
+- Reopening the existing run stream resumes the same checkpoint thread.
 
 ### `build_season_plan`
 
@@ -124,30 +143,64 @@ flowchart TD
 
 ### `explain`
 
-- GPT-5.6 Sol converts structured results into farmer-friendly language.
+- The strongest environment-configured provider converts immutable structured
+  results into farmer-friendly language.
 - Must cite source IDs and mention relevant weather/calculations.
+- The prompt explicitly forbids calculation or modification of scores, money,
+  quantities, dates, and source IDs.
 
 ### `persist`
 
 - Upsert confirmed farm facts.
-- Store result objects, trace, model metadata, and summary.
+- Store user/assistant messages, summary, weather snapshot, three
+  recommendations, selected plan/activities, finance projection, and safe
+  model metadata.
+- `agent_runs` and `agent_steps` persist status, node/tool/calculation/
+  retrieval/persistence records, durations, classified failures, and sources.
 
 ## Persistence
 
-- Use `langgraph-checkpoint-postgres` with async PostgreSQL saver.
+- Use `langgraph-checkpoint-postgres` with `AsyncPostgresSaver`.
 - `thread_id = conversation_id`.
-- Run the checkpointer setup against the development database first.
+- Idempotent saver setup uses `DATABASE_URL_DIRECT` against Neon development;
+  runtime checkpoint traffic uses pooled `DATABASE_URL`.
+- Checkpointer tables are LangGraph-managed and do not require an application
+  Alembic revision.
 - Use a persistent store or project repositories for cross-thread long-term memory.
 - Encrypt checkpoint serialization if time permits and the key is configured.
 
 ## Limits
 
-- Maximum graph steps: 12
+- Maximum graph steps per invocation: 20
 - Maximum external tool calls: 10
 - One provider retry for transient failure
 - Per-tool timeout: 20 seconds
 - Total request timeout: 120 seconds
 - No parallel side-effecting calls
+
+All limits are environment-configured within hard Pydantic bounds. Model
+fallback is valid only for timeout, rate limit, connection/service failure, or
+malformed structured output. Missing intake, low RAG confidence, weather
+failure, deterministic validation failure, and safety limits never trigger a
+different model provider.
+
+## SSE milestones
+
+The backend emits and tests this order across initial execution and resume:
+
+1. `intake_started`
+2. `missing_fields_detected`
+3. `location_confirmed`
+4. `weather_fetched`
+5. `rag_retrieved`
+6. `crops_ranked`
+7. `crop_selection_required`
+8. `season_plan_created`
+9. `finance_calculated`
+10. `completed`
+
+Any classified terminal failure emits `failed`. Generic safe node/tool and
+terminal events remain available for detailed trace and replay.
 
 ## Safe visible trace
 

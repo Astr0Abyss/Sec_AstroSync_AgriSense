@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     nvidia_model: str = "z-ai/glm-5.2"
     gemini_api_key: SecretStr | None = None
     gemini_backup_model: str = "gemini-3.5-flash"
+    agent_intake_provider: Literal["openai", "nvidia", "gemini"] = "nvidia"
+    agent_final_provider: Literal["openai", "nvidia", "gemini"] = "openai"
+    agent_fallback_provider: Literal["openai", "nvidia", "gemini"] = "nvidia"
+    agent_model_timeout_seconds: float = Field(default=30.0, gt=0, le=60)
+    agent_model_max_attempts: int = Field(default=2, ge=1, le=2)
+    agent_total_timeout_seconds: float = Field(default=120.0, gt=0, le=120)
+    agent_max_graph_steps: int = Field(default=20, ge=14, le=30)
+    agent_max_tool_calls: int = Field(default=10, ge=1, le=10)
+    rag_min_similarity: float = Field(default=0.35, ge=-1, le=1)
 
     http_connect_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
     http_read_timeout_seconds: float = Field(default=15.0, gt=0, le=60)

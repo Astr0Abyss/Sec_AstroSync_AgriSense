@@ -6,6 +6,8 @@ from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCo
 from agrisense_api.engines.schemas import AreaUnit
 
 HECTARES_PER_ACRE = Decimal("0.40468564224")
+ACRES_PER_BIGHA = Decimal("0.3305785124")
+ACRES_PER_DECIMAL = Decimal("0.01")
 
 
 def normalize_area_to_acres(value: Decimal, unit: AreaUnit) -> Decimal:
@@ -18,6 +20,10 @@ def normalize_area_to_acres(value: Decimal, unit: AreaUnit) -> Decimal:
         return value
     if unit == AreaUnit.HECTARE:
         return value / HECTARES_PER_ACRE
+    if unit == AreaUnit.BIGHA:
+        return value * ACRES_PER_BIGHA
+    if unit == AreaUnit.DECIMAL:
+        return value * ACRES_PER_DECIMAL
     raise DeterministicEngineError(
         code=EngineErrorCode.INCOMPATIBLE_UNIT,
         message="Farm-size unit is incompatible with the deterministic engine.",

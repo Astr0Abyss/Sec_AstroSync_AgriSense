@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
@@ -27,6 +28,15 @@ class AgentStepStatus(StrEnum):
     RETRYING = "retrying"
 
 
+class ConfirmedLocation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str = Field(min_length=1, max_length=500)
+    latitude: Decimal = Field(ge=-90, le=90)
+    longitude: Decimal = Field(ge=-180, le=180)
+    provider: str = Field(default="farmer-confirmed", min_length=1, max_length=100)
+
+
 class AgentRunCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -34,6 +44,20 @@ class AgentRunCreate(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     language: str = Field(default="en", min_length=2, max_length=16)
     intake: FarmerIntake = Field(default_factory=FarmerIntake)
+    confirmed_location: ConfirmedLocation | None = None
+    planting_date: date | None = None
+
+
+class CropSelectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    crop_id: str = Field(min_length=1, max_length=100)
+
+
+class LocationConfirmationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    location: ConfirmedLocation
 
 
 class AgentRunAccepted(BaseModel):
@@ -49,6 +73,9 @@ class AgentRunView(BaseModel):
     safe_output: dict[str, Any] = Field(default_factory=dict)
     error_code: str | None = None
     error_message: str | None = None
+    provider: str | None = None
+    model: str | None = None
+    fallback_reason: str | None = None
 
 
 class TraceStepView(BaseModel):
@@ -70,6 +97,17 @@ class AgentTraceView(BaseModel):
 
 
 class ProgressEventType(StrEnum):
+    INTAKE_STARTED = "intake_started"
+    MISSING_FIELDS_DETECTED = "missing_fields_detected"
+    LOCATION_CONFIRMED = "location_confirmed"
+    WEATHER_FETCHED = "weather_fetched"
+    RAG_RETRIEVED = "rag_retrieved"
+    CROPS_RANKED = "crops_ranked"
+    CROP_SELECTION_REQUIRED = "crop_selection_required"
+    SEASON_PLAN_CREATED = "season_plan_created"
+    FINANCE_CALCULATED = "finance_calculated"
+    COMPLETED = "completed"
+    FAILED = "failed"
     RUN_STARTED = "run.started"
     NODE_STARTED = "node.started"
     NODE_COMPLETED = "node.completed"
