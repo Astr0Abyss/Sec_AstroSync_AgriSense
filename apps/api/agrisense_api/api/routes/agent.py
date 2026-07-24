@@ -376,16 +376,18 @@ def _accepted(run: RunTraceRecord) -> AgentRunAccepted:
 
 
 def _run_view(run: RunTraceRecord) -> AgentRunView:
-    return AgentRunView(
-        run_id=run.id,
-        conversation_id=run.conversation_id,
-        status=run.status,
-        safe_output=run.safe_output,
-        error_code=run.error_code,
-        error_message=run.error_message,
-        provider=run.provider,
-        model=run.model,
-        fallback_reason=run.fallback_reason,
+    return AgentRunView.model_validate(
+        {
+            "run_id": run.id,
+            "conversation_id": run.conversation_id,
+            "status": run.status,
+            "safe_output": run.safe_output,
+            "error_code": run.error_code,
+            "error_message": run.error_message,
+            "provider": run.provider,
+            "model": run.model,
+            "fallback_reason": run.fallback_reason,
+        }
     )
 
 

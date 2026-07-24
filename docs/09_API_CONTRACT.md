@@ -77,7 +77,21 @@ Response:
 
 ### `GET /api/v1/agent/runs/{run_id}`
 
-Returns final/safe status and result.
+Returns status, routing metadata, and one typed `safe_output` variant:
+
+- empty output while queued;
+- targeted intake follow-up;
+- location confirmation with typed candidates;
+- crop selection with at least three typed rankings, live weather, citations,
+  score breakdowns, assumptions, and structured source IDs;
+- completed output with the full ranking, dated calendar, deterministic
+  finance result, weather, citations, and source IDs; or
+- sanitized failure output.
+
+The OpenAPI components reuse `CropRankingResponse`, `CalendarResult`,
+`FinancialProjectionResult`, and `WeatherObservation`. Decimal values may be
+JSON numbers or decimal strings; the browser treats both as display-only
+values and never recalculates them.
 
 ### `GET /api/v1/agent/runs/{run_id}/events`
 
@@ -143,6 +157,9 @@ Allows explicit correction of profile fields. Corrections are recorded in histor
 
 ### `GET /api/v1/conversations/{conversation_id}/recommendations/latest`
 
+Planned. The integrated client reads rankings from the implemented agent-run
+status response.
+
 ### `POST /api/v1/conversations/{conversation_id}/select-crop`
 
 ```json
@@ -174,7 +191,8 @@ Only a candidate offered by the interrupted graph is accepted.
 
 ### `GET /api/v1/plans/{plan_id}`
 
-Returns calendar, activities, citations, weather evidence, and finance reference.
+Planned. The integrated client reads the calendar and finance projection from
+the implemented completed agent-run response.
 
 ## Finance
 
@@ -186,7 +204,12 @@ Recalculates deterministic output after user-edited prices/quantities.
 
 ### `GET /api/v1/agent/runs/{run_id}/trace`
 
+Implemented. Returns the typed run plus ordered persisted safe steps. The
+Next.js `/traces/{run_id}` page uses this route directly.
+
 ### `GET /api/v1/plans/{plan_id}/sources`
+
+Planned. The integrated client reads citations from the agent-run response.
 
 ## Future payment boundary
 

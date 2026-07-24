@@ -3,12 +3,21 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from agrisense_api.engines.schemas import (
+    CalendarResult,
+    CropRankingResponse,
+    FinancialProjectionResult,
+    RankedCrop,
+    WeatherObservation,
+)
+from agrisense_api.schemas.common import APIModel
 from agrisense_api.schemas.intake import FarmerIntake
+from agrisense_api.schemas.location import LocationCandidate
 
 
 class AgentRunStatus(StrEnum):
@@ -66,11 +75,74 @@ class AgentRunAccepted(BaseModel):
     stream_url: str
 
 
+class AgentCitation(APIModel):
+    chunk_id: str
+    source_ids: list[str]
+    source_title: str
+    organization: str
+    source_url: str | None = None
+    similarity_score: float
+
+
+class EmptyAgentSafeOutput(APIModel):
+    """Queued runs intentionally have no result payload yet."""
+
+
+class IntakeFollowUpSafeOutput(APIModel):
+    message: str
+    missing_fields: list[str]
+    requested_field: str | None
+
+
+class LocationConfirmationSafeOutput(APIModel):
+    type: Literal["location_confirmation"]
+    message: str
+    candidates: list[LocationCandidate]
+
+
+class CropSelectionSafeOutput(APIModel):
+    type: Literal["crop_selection"]
+    message: str
+    crops: list[RankedCrop]
+    weather: WeatherObservation
+    citations: list[AgentCitation]
+    evidence_warning: str | None = None
+
+
+class CompletedAgentSafeOutput(APIModel):
+    message: str
+    highlights: list[str]
+    evidence_warning: str | None = None
+    selected_crop_id: str
+    crop_ranking: CropRankingResponse
+    season_plan: CalendarResult
+    finance: FinancialProjectionResult
+    weather: WeatherObservation
+    citations: list[AgentCitation]
+    source_ids: list[str]
+
+
+class FailedAgentSafeOutput(APIModel):
+    message: str
+    retryable: bool
+    error_code: str
+
+
+AgentSafeOutput = (
+    EmptyAgentSafeOutput
+    | IntakeFollowUpSafeOutput
+    | LocationConfirmationSafeOutput
+    | CropSelectionSafeOutput
+    | CompletedAgentSafeOutput
+    | FailedAgentSafeOutput
+)
+
+
 class AgentRunView(BaseModel):
     run_id: UUID
     conversation_id: UUID
     status: AgentRunStatus
-    safe_output: dict[str, Any] = Field(default_factory=dict)
+    safe_output: AgentSafeOutput = Field(default_factory=EmptyAgentSafeOutput)
     error_code: str | None = None
     error_message: str | None = None
     provider: str | None = None

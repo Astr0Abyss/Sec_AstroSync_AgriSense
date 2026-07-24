@@ -4,10 +4,7 @@ import type { ReactNode } from "react";
 const navigation = [
   { href: "/", label: "Overview", index: "01" },
   { href: "/conversation", label: "Farmer intake", index: "02" },
-  { href: "/recommendations", label: "Crop comparison", index: "03" },
-  { href: "/plans/demo-plan", label: "Season & finance", index: "04" },
-  { href: "/traces/demo-run", label: "Agent trace", index: "05" },
-  { href: "/system", label: "System status", index: "06" },
+  { href: "/system", label: "System status", index: "03" },
 ] as const;
 
 export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
@@ -28,7 +25,7 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
             <span aria-hidden="true" />
             Live Tier 0
           </span>
-          <Link className="judge-link" href="/traces/demo-run">
+          <Link className="judge-link" href="/conversation#trace-heading">
             Judge trace
             <span aria-hidden="true">↗</span>
           </Link>
@@ -56,8 +53,8 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
           <div className="sidebar__note">
             <span aria-hidden="true">i</span>
             <p>
-              The conversation route uses live backend services. Preview routes
-              remain clearly labeled fixtures.
+              The conversation route uses the real Tier 0 APIs. Trace links
+              appear after a backend run has been created.
             </p>
           </div>
         </aside>

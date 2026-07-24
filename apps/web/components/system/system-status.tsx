@@ -3,14 +3,12 @@
 import type { HealthResponse, ReadinessResponse } from "@agrisense/shared";
 import { useCallback, useEffect, useState } from "react";
 
+import { API_BASE_URL } from "@/lib/agent-api";
+
 type RequestState<T> =
   | { state: "loading" }
   | { state: "available"; data: T }
   | { state: "unavailable"; message: string };
-
-const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:3001"
-).replace(/\/$/, "");
 
 async function requestStatus<T>(
   path: string,

@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/page-header";
-import { StateGallery } from "@/components/states/state-gallery";
 import { SystemStatus } from "@/components/system/system-status";
 
 export const metadata: Metadata = {
@@ -17,7 +16,6 @@ export default function SystemPage() {
         title="Know what is ready—and what is not."
       />
       <SystemStatus />
-      <StateGallery />
     </div>
   );
 }

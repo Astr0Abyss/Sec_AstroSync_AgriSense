@@ -6,8 +6,8 @@ reported as implemented. Phase 3 RAG and relational memory foundations are
 verified against the approved Neon development database. The controlled Tier 0
 LangGraph backend is implemented with PostgreSQL checkpoints, real service
 adapters, crop-selection resume, persistence, safe SSE progress, and trace
-capture. The responsive Next.js conversation route now completes that flow
-through the real API while labeled fixtures remain isolated to preview routes.
+capture. The responsive Next.js conversation and trace routes complete that
+flow through the real API; production runtime paths contain no mock results.
 
 ## Status legend
 
@@ -59,7 +59,7 @@ untouched.
 | Path | Status | Purpose |
 |---|---|---|
 | `apps/api/` | **COMPLETE** | FastAPI application, settings, middleware, health/readiness, location/weather routes, async database boundary, models, Alembic, and backend tests. |
-| `apps/web/` | **COMPLETE** | Responsive Next.js App Router Tier 0 workflow with real conversation/run/SSE/interrupt/result/trace APIs. Labeled fixture previews remain isolated from the live runtime path. |
+| `apps/web/` | **COMPLETE** | Responsive Next.js App Router Tier 0 workflow with real conversation/run/SSE/interrupt/result/trace APIs. Contract-shaped mocks exist only under frontend tests. |
 | `packages/shared/` | **COMPLETE** | Small stable TypeScript health, readiness, error, agent-status, and trace-status contracts. |
 | `data/rag/` | **FOUNDATION** | Ignored raw/curated source boundary; the verified runtime corpus is loaded from the approved Phase 2 handoff. |
 | `data/phase2_crop_handoff/` | **COMPLETE** | Approved seven-crop relational tables, 42 citation-ready RAG chunks, validation artifacts, and redistribution-safe metadata. Restricted source originals are not committed. |
@@ -75,9 +75,9 @@ untouched.
 | Feature | Status | Current files | Actual current boundary |
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
-| Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts` | The live conversation route creates a thread, streams milestones, handles location/crop interrupts, and renders weather, three crops, RAG citations, calendar, finance, and trace. Preview routes keep labeled fixtures. |
+| Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts`, `apps/web/tests/` | The live conversation route creates a thread, streams milestones, handles location/crop interrupts, and renders weather, three crops, score/finance assumptions, RAG citations, calendar, and trace ID. The dynamic trace route reads the persisted trace API; legacy preview URLs redirect to the real workflow. |
 | Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` | Async runtime connection plus reviewed Phase 1 and Phase 3 revisions. Neon development is at `20260724_0002`; no HNSW index exists and production is unchanged. |
-| Shared API contracts | **COMPLETE** | `schemas/common.py`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Stable Phase 1 health/readiness/error contracts; later application routes remain specifications. |
+| Shared API contracts | **COMPLETE** | `schemas/common.py`, `schemas/agent.py`, `apps/web/lib/agent-api.ts`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Health/readiness/error contracts and all Tier 0 agent safe-output variants are typed in Pydantic/OpenAPI and mirrored by strict frontend types. Unimplemented standalone plan/recommendation routes remain explicitly planned. |
 | Memory | **COMPLETE** | `agent/checkpoint.py`, `agent/context.py`, `memory/repository.py`, `api/routes/conversations.py`, integration tests | `conversation_id` is the LangGraph `thread_id`; conversation shells, checkpoints, relational profiles, messages, summaries, and final results are persisted and Neon-tested. |
 | RAG | **COMPLETE** | `rag/`, `agent/services.py`, `db/models/crop_data.py`, Phase 3 and Tier 0 tests | Idempotent ingestion, real 1536-dimensional embeddings, typed retrieval, graph integration, citations, and threshold-based low-confidence warnings are complete. The 20-query evaluation set remains planned. |
 | Weather / location APIs | **COMPLETE** | standalone routes plus `agent/services.py`, `agent/workflow.py` | Standalone APIs and graph adapters use Nominatim and Open-Meteo. Ambiguous locations interrupt for confirmation; live typed values feed deterministic weather risk and are persisted as weather snapshots. |
@@ -181,7 +181,7 @@ Run commands independently and keep external/live checks opt-in. Never use
 | FastAPI routes, errors, CORS, logging, or middleware | Backend baseline plus route tests, error-envelope tests, request-ID tests, CORS tests, import/startup smoke, `/health`, and safe `/ready`. |
 | Settings or database URL handling | Backend baseline plus `test_config.py`, `test_database_url.py`, and redaction/not-configured readiness cases. Use an approved development connection only for optional integration checks. |
 | Models or Alembic | Backend baseline; review model/migration parity and downgrade order; `alembic history`; `alembic heads`; read-only `alembic current` against development when approved. Applying a migration requires separate approval. |
-| Next.js UI or styles | `pnpm --filter web lint`; `pnpm --filter web typecheck`; `pnpm --filter web build`; responsive/loading/unavailable visual check when UI behavior changes. |
+| Next.js UI or styles | `pnpm --filter web lint`; `pnpm --filter web typecheck`; `pnpm --filter web test`; `pnpm --filter web build`; responsive/loading/unavailable visual check when UI behavior changes. |
 | Shared contracts | Backend schema tests plus frontend lint, type-check, and build; confirm FastAPI/OpenAPI remains canonical for complex contracts. |
 | Memory | Repository unit tests, user/farm isolation tests, confirmed-fact overwrite protection, summary versioning, opt-in Neon integration test, and—once implemented—LangGraph checkpoint resume. |
 | RAG | Handoff count/null/source validation, fake 1536-dimensional embeddings in automated tests, idempotent second ingestion, pgvector cosine retrieval integration, filter/citation preservation, and—once implemented—low-confidence refusal plus the 20-query evaluation set. |

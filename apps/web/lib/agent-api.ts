@@ -6,8 +6,56 @@ export type AgentRunStatus =
   | "failed"
   | "cancelled";
 
+export type AgentStepStatus =
+  | "started"
+  | "completed"
+  | "failed"
+  | "skipped"
+  | "retrying";
+
+export type WeatherRiskCode =
+  | "heavy_rain"
+  | "moderate_rain"
+  | "irrigation_reduction"
+  | "fertilizer_avoidance"
+  | "high_wind"
+  | "high_temperature"
+  | "stale_weather_data";
+
+export type CalendarActivityType =
+  | "preparation"
+  | "planting"
+  | "fertilizer"
+  | "irrigation"
+  | "harvest";
+
+export type ProgressEventType =
+  | "intake_started"
+  | "missing_fields_detected"
+  | "location_confirmed"
+  | "weather_fetched"
+  | "rag_retrieved"
+  | "crops_ranked"
+  | "crop_selection_required"
+  | "season_plan_created"
+  | "finance_calculated"
+  | "completed"
+  | "failed"
+  | "run.started"
+  | "node.started"
+  | "node.completed"
+  | "node.failed"
+  | "tool.started"
+  | "tool.completed"
+  | "tool.failed"
+  | "input.required"
+  | "run.completed"
+  | "run.failed";
+
+export type ApiDecimal = string | number;
+
 export interface FarmSizeInput {
-  value: number;
+  value: ApiDecimal;
   unit: "acre" | "hectare" | "bigha" | "decimal";
 }
 
@@ -16,34 +64,44 @@ export interface FarmerIntake {
   farm_size?: FarmSizeInput;
   soil_type?: string;
   water_availability?: string;
-  budget?: number;
+  budget?: ApiDecimal;
   target_season?: string;
 }
 
 export interface LocationCandidate {
   display_name: string;
-  latitude: string | number;
-  longitude: string | number;
-  provider?: string;
+  latitude: number;
+  longitude: number;
+  place_type?: string | null;
+  importance?: number | null;
+}
+
+export interface CropScoreBreakdown {
+  season: ApiDecimal;
+  soil: ApiDecimal;
+  water: ApiDecimal;
+  budget: ApiDecimal;
+  weather: ApiDecimal;
+  profitability: ApiDecimal;
 }
 
 export interface RankedCrop {
   rank: number;
   crop_id: string;
   crop: string;
-  suitability_score: string | number;
-  score_breakdown?: Record<string, string | number>;
-  water_need_mm?: string | number;
-  risk_level?: string;
-  weather_risk_codes?: string[];
-  estimated_cost_bdt?: string | number;
-  estimated_profit_bdt?: string | number;
-  expected_yield_kg?: string | number;
-  assumptions?: string[];
-  source_ids?: string[];
+  suitability_score: ApiDecimal;
+  score_breakdown: CropScoreBreakdown;
+  water_need_mm: ApiDecimal;
+  risk_level: string;
+  weather_risk_codes: WeatherRiskCode[];
+  estimated_cost_bdt: ApiDecimal;
+  estimated_profit_bdt: ApiDecimal;
+  expected_yield_kg: ApiDecimal;
+  assumptions: string[];
+  source_ids: string[];
 }
 
-export interface Citation {
+export interface AgentCitation {
   chunk_id: string;
   source_ids: string[];
   source_title: string;
@@ -54,14 +112,14 @@ export interface Citation {
 
 export interface SeasonActivity {
   sequence: number;
-  activity_type: string;
+  activity_type: CalendarActivityType;
   title: string;
   scheduled_date: string;
-  quantity?: string | number | null;
-  unit?: string | null;
+  quantity: ApiDecimal | null;
+  unit: string | null;
   source_ids: string[];
   weather_affected: boolean;
-  weather_risk_codes: string[];
+  weather_risk_codes: WeatherRiskCode[];
   assumptions: string[];
 }
 
@@ -71,7 +129,7 @@ export interface SeasonPlan {
   season: string;
   planting_date: string;
   harvest_date: string;
-  normalized_area_acres: string | number;
+  normalized_area_acres: ApiDecimal;
   activities: SeasonActivity[];
   source_ids: string[];
   assumptions: string[];
@@ -82,8 +140,8 @@ export interface FinanceLineItem {
   record_id: string;
   category: string;
   item_name: string;
-  amount_bdt_per_acre: string | number;
-  amount_bdt: string | number;
+  amount_bdt_per_acre: ApiDecimal;
+  amount_bdt: ApiDecimal;
   included_in_total: boolean;
   source_ids: string[];
 }
@@ -91,67 +149,104 @@ export interface FinanceLineItem {
 export interface FinanceProjection {
   crop_id: string;
   crop: string;
-  normalized_area_acres: string | number;
+  normalized_area_acres: ApiDecimal;
   line_items: FinanceLineItem[];
-  total_cost_bdt: string | number;
-  expected_yield_kg_per_acre: string | number;
-  expected_production_kg: string | number;
-  selling_price_bdt_per_kg: string | number;
-  revenue_bdt: string | number;
-  net_profit_bdt: string | number;
-  roi_percent: string | number;
-  break_even_price_bdt_per_kg: string | number;
-  break_even_yield_total_kg: string | number;
+  subtotal_bdt: ApiDecimal;
+  total_cost_bdt: ApiDecimal;
+  expected_yield_kg_per_acre: ApiDecimal;
+  expected_production_kg: ApiDecimal;
+  selling_price_bdt_per_kg: ApiDecimal;
+  revenue_bdt: ApiDecimal;
+  net_profit_bdt: ApiDecimal;
+  roi_percent: ApiDecimal;
+  break_even_price_bdt_per_kg: ApiDecimal;
+  break_even_yield_total_kg: ApiDecimal;
+  break_even_yield_kg_per_acre: ApiDecimal;
   source_ids: string[];
   assumptions: string[];
   formula_version: string;
 }
 
 export interface WeatherEvidence {
-  observed_at?: string;
-  temperature_c?: string | number;
-  forecast_precipitation_mm?: string | number;
-  max_daily_rain_mm?: string | number;
-  max_wind_kph?: string | number;
-  is_stale?: boolean;
+  observed_at: string;
+  temperature_c: ApiDecimal;
+  forecast_precipitation_mm: ApiDecimal;
+  max_daily_rain_mm: ApiDecimal;
+  max_wind_kph: ApiDecimal;
+  is_stale: boolean;
 }
 
-export interface AgentSafeOutput {
-  type?: "location_confirmation" | "crop_selection";
-  message?: string;
-  missing_fields?: string[];
-  requested_field?: string;
-  candidates?: LocationCandidate[];
-  crops?: RankedCrop[];
-  weather?: WeatherEvidence;
-  citations?: Citation[];
-  evidence_warning?: string | null;
-  highlights?: string[];
-  selected_crop_id?: string;
-  crop_ranking?: {
-    evaluated_crop_count: number;
-    ranked_crops: RankedCrop[];
-    deterministic_policy_version: string;
-  };
-  season_plan?: SeasonPlan;
-  finance?: FinanceProjection;
-  source_ids?: string[];
+export type EmptyAgentSafeOutput = Record<string, never>;
+
+export interface IntakeFollowUpSafeOutput {
+  message: string;
+  missing_fields: string[];
+  requested_field: string | null;
 }
+
+export interface LocationConfirmationSafeOutput {
+  type: "location_confirmation";
+  message: string;
+  candidates: LocationCandidate[];
+}
+
+export interface CropSelectionSafeOutput {
+  type: "crop_selection";
+  message: string;
+  crops: RankedCrop[];
+  weather: WeatherEvidence;
+  citations: AgentCitation[];
+  evidence_warning: string | null;
+}
+
+export interface CropRankingResponse {
+  evaluated_crop_count: number;
+  ranked_crops: RankedCrop[];
+  blocked_crops: Record<string, string>;
+  deterministic_policy_version: string;
+}
+
+export interface CompletedAgentSafeOutput {
+  message: string;
+  highlights: string[];
+  evidence_warning: string | null;
+  selected_crop_id: string;
+  crop_ranking: CropRankingResponse;
+  season_plan: SeasonPlan;
+  finance: FinanceProjection;
+  weather: WeatherEvidence;
+  citations: AgentCitation[];
+  source_ids: string[];
+}
+
+export interface FailedAgentSafeOutput {
+  message: string;
+  retryable: boolean;
+  error_code: string;
+}
+
+export type AgentSafeOutput =
+  | EmptyAgentSafeOutput
+  | IntakeFollowUpSafeOutput
+  | LocationConfirmationSafeOutput
+  | CropSelectionSafeOutput
+  | CompletedAgentSafeOutput
+  | FailedAgentSafeOutput;
 
 export interface AgentRun {
   run_id: string;
   conversation_id: string;
   status: AgentRunStatus;
   safe_output: AgentSafeOutput;
-  error_code?: string | null;
-  error_message?: string | null;
-  provider?: string | null;
-  model?: string | null;
-  fallback_reason?: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  provider: string | null;
+  model: string | null;
+  fallback_reason: string | null;
 }
 
 export interface ProgressEvent {
-  event: string;
+  event: ProgressEventType;
   run_id: string;
   sequence: number;
   occurred_at: string;
@@ -164,7 +259,7 @@ export interface TraceStep {
   sequence: number;
   step_type: string;
   name: string;
-  status: string;
+  status: AgentStepStatus;
   safe_input: Record<string, unknown>;
   safe_output: Record<string, unknown>;
   source_metadata: Record<string, unknown>;
@@ -178,17 +273,14 @@ export interface AgentTrace {
   steps: TraceStep[];
 }
 
-interface AcceptedRun {
+export interface AcceptedRun {
   run_id: string;
   status: AgentRunStatus;
   stream_url: string;
 }
 
 const configuredBase = process.env.NEXT_PUBLIC_API_URL?.trim();
-export const API_BASE_URL = (configuredBase || "http://127.0.0.1:3001").replace(
-  /\/$/,
-  "",
-);
+export const API_BASE_URL = (configuredBase || "").replace(/\/$/, "");
 
 async function requestJson<T>(
   path: string,
@@ -263,7 +355,7 @@ export function confirmLocation(
           display_name: location.display_name,
           latitude: location.latitude,
           longitude: location.longitude,
-          provider: location.provider || "Nominatim / OpenStreetMap",
+          provider: "Nominatim / OpenStreetMap",
         },
       }),
     },

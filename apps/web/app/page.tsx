@@ -1,6 +1,5 @@
 import Link from "next/link";
 
-import { FixtureNotice } from "@/components/fixture-notice";
 import { PageHeader } from "@/components/page-header";
 
 const workflow = [
@@ -15,22 +14,22 @@ const workflow = [
     number: "02",
     label: "Compare three crops",
     detail: "Inspect scores, weather, reasons, risk, and sources.",
-    href: "/recommendations",
-    state: "Preview",
+    href: "/conversation",
+    state: "Live",
   },
   {
     number: "03",
     label: "Review the season",
     detail: "See dated work, itemized costs, and projection outputs.",
-    href: "/plans/demo-plan",
-    state: "Preview",
+    href: "/conversation",
+    state: "Live",
   },
   {
     number: "04",
     label: "Inspect the run",
     detail: "Judges can verify safe events, tools, and calculations.",
-    href: "/traces/demo-run",
-    state: "Streaming",
+    href: "/conversation",
+    state: "Live",
   },
 ] as const;
 
@@ -48,12 +47,6 @@ export default function HomePage() {
         eyebrow="Autonomous agricultural advisor"
         title="Good farm decisions should be clear enough to trust."
       />
-
-      <FixtureNotice>
-        The conversation route runs the complete backend flow. Standalone
-        recommendation, plan, and trace preview routes keep isolated mock data
-        for UI demos and are labeled as fixtures.
-      </FixtureNotice>
 
       <section className="workflow-overview" aria-labelledby="workflow-heading">
         <div className="inline-section-heading">
@@ -114,29 +107,29 @@ export default function HomePage() {
           ☼
         </div>
         <div className="weather-card__copy">
-          <p className="eyebrow">Fixture weather evidence</p>
-          <h2>Rangpur Sadar</h2>
+          <p className="eyebrow">Live weather evidence</p>
+          <h2>Confirmed farm location</h2>
           <p>
-            A visible weather snapshot shows exactly which temperature and
-            rainfall values influenced the preview ranking.
+            After location confirmation, the farmer workflow shows the exact
+            temperature, rainfall, wind, and staleness values used for ranking.
           </p>
           <span>
-            Geocoding preview: OpenStreetMap / Nominatim attribution · Weather
-            data by Open-Meteo.com
+            Geocoding: OpenStreetMap / Nominatim · Weather data by
+            Open-Meteo.com
           </span>
         </div>
         <dl>
           <div>
             <dt>Temperature</dt>
-            <dd>18.4–27.1 °C</dd>
+            <dd>Loaded per run</dd>
           </div>
           <div>
-            <dt>7-day rain</dt>
-            <dd>4.8 mm</dd>
+            <dt>Forecast rain</dt>
+            <dd>Loaded per run</dd>
           </div>
           <div>
-            <dt>Updated</dt>
-            <dd>Fixture · 09:42</dd>
+            <dt>Freshness</dt>
+            <dd>Checked per run</dd>
           </div>
         </dl>
       </section>

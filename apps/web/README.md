@@ -8,8 +8,11 @@ Responsive Next.js App Router interface for the complete Tier 0 workflow.
 NEXT_PUBLIC_API_URL=http://127.0.0.1:3001
 ```
 
-This is the only frontend runtime variable. Never expose database URLs, model
-keys, credentials, tokens, or other server settings through `NEXT_PUBLIC_*`.
+The loopback value above is a local-development example, not a source-code
+fallback. When this variable is absent the client uses the current origin.
+Cross-origin environments must configure the public FastAPI origin. This is
+the only frontend runtime variable. Never expose database URLs, model keys,
+credentials, tokens, or other server settings through `NEXT_PUBLIC_*`.
 
 ## Commands
 
@@ -20,6 +23,7 @@ pnpm install --reporter=append-only
 pnpm web:dev
 pnpm --filter web lint
 pnpm --filter web typecheck
+pnpm --filter web test
 pnpm --filter web build
 ```
 
@@ -29,10 +33,10 @@ pnpm --filter web build
 |---|---|
 | `/` | Tier 0 overview and entry to the live workflow |
 | `/conversation` | Real conversation, intake progress, SSE, location/crop interrupts, results, citations, and trace |
-| `/recommendations` | Labeled three-crop UI fixture preview |
-| `/plans/demo-plan` | Labeled calendar/finance UI fixture preview |
-| `/traces/demo-run` | Labeled trace replay fixture |
-| `/system` | Live health/readiness and designed unavailable states |
+| `/recommendations` | Legacy redirect to the real conversation workflow |
+| `/plans/{planId}` | Legacy redirect to the real conversation workflow until a plan-read API exists |
+| `/traces/{runId}` | Real persisted trace loaded from the existing trace API |
+| `/system` | Live health/readiness with loading, retry, and unavailable states |
 
 `/conversation` uses `lib/agent-api.ts` and does not import mock fixtures. It:
 
@@ -45,13 +49,12 @@ pnpm --filter web build
 7. resumes the same run/thread after crop selection; and
 8. renders the dated calendar, financial projection, and safe persisted trace.
 
-`lib/mock-fixtures.ts` and `lib/use-sse-progress.ts` remain isolated for the
-labeled preview routes and frontend demos. They are not in the live
-conversation runtime path. The browser performs no authoritative scoring,
+Production routes import no mock result data. Contract-shaped mocks live only
+under `tests/fixtures/`. The browser performs no authoritative scoring,
 calendar arithmetic, or financial calculation.
 
 The live page includes loading/working, retryable failure, low-confidence
 evidence warning, waiting-for-input, selected, and completed states. Browser
-verification covers desktop and mobile layout, all required SSE milestones,
-same-thread resume, result rendering, and the absence of console errors or
-secret markers.
+tests verify the existing API URLs, SSE parsing, three crop cards, score
+breakdowns, finance assumptions, dated calendar activities, citations, and the
+persisted trace ID.

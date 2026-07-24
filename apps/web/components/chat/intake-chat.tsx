@@ -1,15 +1,23 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import Link from "next/link";
 
 import {
   type AgentRun,
   type AgentSafeOutput,
   type AgentTrace,
+  type ApiDecimal,
+  type CompletedAgentSafeOutput,
+  type CropSelectionSafeOutput,
   type FarmerIntake,
+  type FinanceProjection,
   type LocationCandidate,
+  type LocationConfirmationSafeOutput,
   type ProgressEvent,
   type RankedCrop,
+  type SeasonPlan,
+  type WeatherEvidence,
   createAgentRun,
   createConversation,
   confirmLocation,
@@ -47,13 +55,9 @@ const milestones = [
   "completed",
 ] as const;
 
-const initialIntake: FarmerIntake = {
-  location: "Rangpur",
-  farm_size: { value: 1, unit: "acre" },
-  target_season: "Rabi",
-};
+const initialIntake: FarmerIntake = {};
 
-function formatNumber(value: string | number | undefined | null): string {
+function formatNumber(value: ApiDecimal | undefined | null): string {
   if (value === undefined || value === null || value === "") {
     return "—";
   }
@@ -63,7 +67,7 @@ function formatNumber(value: string | number | undefined | null): string {
     : String(value);
 }
 
-function formatBdt(value: string | number | undefined | null): string {
+function formatBdt(value: ApiDecimal | undefined | null): string {
   return value === undefined || value === null
     ? "—"
     : `BDT ${formatNumber(value)}`;
@@ -78,6 +82,24 @@ function mergeEvent(current: ProgressEvent[], event: ProgressEvent): ProgressEve
   return current.some((item) => eventKey(item) === key)
     ? current
     : [...current, event];
+}
+
+function isLocationConfirmation(
+  output: AgentSafeOutput | undefined,
+): output is LocationConfirmationSafeOutput {
+  return Boolean(output && "type" in output && output.type === "location_confirmation");
+}
+
+function isCropSelection(
+  output: AgentSafeOutput | undefined,
+): output is CropSelectionSafeOutput {
+  return Boolean(output && "type" in output && output.type === "crop_selection");
+}
+
+function isCompletedOutput(
+  output: AgentSafeOutput | undefined,
+): output is CompletedAgentSafeOutput {
+  return Boolean(output && "crop_ranking" in output);
 }
 
 function answerIntoIntake(
@@ -125,10 +147,8 @@ export function IntakeChat() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [intake, setIntake] = useState<FarmerIntake>(initialIntake);
-  const [plantingDate, setPlantingDate] = useState("2026-11-15");
-  const [request, setRequest] = useState(
-    "I have one acre near Rangpur and want a suitable winter crop.",
-  );
+  const [plantingDate, setPlantingDate] = useState("");
+  const [request, setRequest] = useState("");
   const [draft, setDraft] = useState("");
   const [requestedField, setRequestedField] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([
@@ -144,9 +164,13 @@ export function IntakeChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const output = run?.safe_output || {};
+  const output = run?.safe_output;
+  const locationOutput = isLocationConfirmation(output) ? output : null;
+  const cropSelectionOutput = isCropSelection(output) ? output : null;
+  const completedOutput = isCompletedOutput(output) ? output : null;
+  const evidenceOutput = completedOutput || cropSelectionOutput;
   const rankedCrops =
-    output.crop_ranking?.ranked_crops || output.crops || [];
+    completedOutput?.crop_ranking.ranked_crops || cropSelectionOutput?.crops || [];
   const confirmedFields = Object.values(intake).filter(
     (value) => value !== undefined && value !== null && value !== "",
   ).length;
@@ -167,16 +191,14 @@ export function IntakeChat() {
     });
     const currentRun = await getAgentRun(accepted.run_id);
     setRun(currentRun);
-    if (currentRun.status === "completed" || currentRun.status === "failed") {
-      setTrace(await getAgentTrace(accepted.run_id));
-    }
+    setTrace(await getAgentTrace(accepted.run_id));
     handleRunMessage(currentRun);
     return currentRun;
   }
 
   function handleRunMessage(currentRun: AgentRun) {
     const safe = currentRun.safe_output;
-    if (safe.message) {
+    if ("message" in safe && safe.message) {
       setMessages((current) => {
         const body = safe.message || "The run is waiting for your input.";
         return [
@@ -189,7 +211,9 @@ export function IntakeChat() {
         ];
       });
     }
-    setRequestedField(safe.requested_field || null);
+    setRequestedField(
+      "requested_field" in safe ? safe.requested_field : null,
+    );
   }
 
   async function beginOrContinue(message: string, nextIntake: FarmerIntake) {
@@ -317,6 +341,11 @@ export function IntakeChat() {
             <span className="conversation-id">
               {conversationId ? `THREAD · ${conversationId.slice(0, 8)}` : "NEW THREAD"}
             </span>
+            {runId ? (
+              <Link className="conversation-id" href={`/traces/${runId}`}>
+                TRACE · {runId}
+              </Link>
+            ) : null}
           </div>
 
           <div className="messages" aria-live="polite">
@@ -508,9 +537,9 @@ export function IntakeChat() {
       </div>
 
       <ProgressPanel events={events} active={busy} />
-      {output.type === "location_confirmation" && output.candidates ? (
+      {locationOutput ? (
         <LocationChoices
-          candidates={output.candidates}
+          candidates={locationOutput.candidates}
           disabled={busy}
           onChoose={chooseLocation}
         />
@@ -518,15 +547,15 @@ export function IntakeChat() {
       {rankedCrops.length > 0 ? (
         <CropChoices
           crops={rankedCrops}
-          disabled={busy || output.type !== "crop_selection"}
+          disabled={busy || !cropSelectionOutput}
           onChoose={chooseCrop}
-          selectedCropId={output.selected_crop_id}
-          weather={output.weather}
+          selectedCropId={completedOutput?.selected_crop_id}
+          weather={evidenceOutput?.weather}
         />
       ) : null}
-      <EvidencePanel output={output} />
-      {output.season_plan ? <SeasonPanel plan={output.season_plan} /> : null}
-      {output.finance ? <FinancePanel finance={output.finance} /> : null}
+      {evidenceOutput ? <EvidencePanel output={evidenceOutput} /> : null}
+      {completedOutput ? <SeasonPanel plan={completedOutput.season_plan} /> : null}
+      {completedOutput ? <FinancePanel finance={completedOutput.finance} /> : null}
       {trace ? <TracePanel trace={trace} /> : null}
       <span className="sr-only" aria-live="polite">
         {milestoneEvents.length} of {milestones.length} workflow milestones received.
@@ -604,7 +633,7 @@ function LocationChoices({
   );
 }
 
-function CropChoices({
+export function CropChoices({
   crops,
   disabled,
   onChoose,
@@ -615,7 +644,7 @@ function CropChoices({
   disabled: boolean;
   onChoose: (crop: RankedCrop) => void;
   selectedCropId?: string;
-  weather?: AgentSafeOutput["weather"];
+  weather?: WeatherEvidence;
 }) {
   return (
     <section className="section-card" aria-labelledby="crops-heading">
@@ -650,17 +679,23 @@ function CropChoices({
               <div><span>Estimated profit</span><strong>{formatBdt(crop.estimated_profit_bdt)}</strong></div>
               <div><span>Expected yield</span><strong>{formatNumber(crop.expected_yield_kg)} kg</strong></div>
             </div>
-            {crop.score_breakdown ? (
-              <details className="explanation">
-                <summary>Inspect score breakdown</summary>
-                <dl className="compact-details">
-                  {Object.entries(crop.score_breakdown).map(([key, value]) => (
-                    <div key={key}><dt>{key}</dt><dd>{formatNumber(value)}</dd></div>
-                  ))}
-                </dl>
-              </details>
-            ) : null}
-            <p className="source-line">{crop.source_ids?.length || 0} structured source IDs</p>
+            <details className="explanation">
+              <summary>Inspect score breakdown</summary>
+              <dl className="compact-details">
+                {Object.entries(crop.score_breakdown).map(([key, value]) => (
+                  <div key={key}><dt>{key}</dt><dd>{formatNumber(value)}</dd></div>
+                ))}
+              </dl>
+            </details>
+            <details className="explanation">
+              <summary>Inspect ranking assumptions</summary>
+              <ul>
+                {crop.assumptions.map((assumption) => (
+                  <li key={assumption}>{assumption}</li>
+                ))}
+              </ul>
+            </details>
+            <p className="source-line">{crop.source_ids.length} structured source IDs</p>
             <button
               className="primary-button"
               disabled={disabled || selectedCropId === crop.crop_id}
@@ -676,8 +711,12 @@ function CropChoices({
   );
 }
 
-function EvidencePanel({ output }: { output: AgentSafeOutput }) {
-  const citations = output.citations || [];
+export function EvidencePanel({
+  output,
+}: {
+  output: CropSelectionSafeOutput | CompletedAgentSafeOutput;
+}) {
+  const citations = output.citations;
   if (!citations.length && !output.evidence_warning) return null;
   return (
     <section className="section-card" aria-labelledby="evidence-heading">
@@ -704,7 +743,7 @@ function EvidencePanel({ output }: { output: AgentSafeOutput }) {
   );
 }
 
-function SeasonPanel({ plan }: { plan: NonNullable<AgentSafeOutput["season_plan"]> }) {
+export function SeasonPanel({ plan }: { plan: SeasonPlan }) {
   return (
     <section className="section-card" aria-labelledby="season-heading">
       <div className="section-card__heading">
@@ -733,7 +772,7 @@ function SeasonPanel({ plan }: { plan: NonNullable<AgentSafeOutput["season_plan"
   );
 }
 
-function FinancePanel({ finance }: { finance: NonNullable<AgentSafeOutput["finance"]> }) {
+export function FinancePanel({ finance }: { finance: FinanceProjection }) {
   return (
     <section className="section-card" aria-labelledby="finance-heading">
       <div className="section-card__heading">
@@ -770,11 +809,19 @@ function FinancePanel({ finance }: { finance: NonNullable<AgentSafeOutput["finan
           </dl>
         </aside>
       </div>
+      <div className="explanation">
+        <strong>Calculation assumptions</strong>
+        <ul>
+          {finance.assumptions.map((assumption) => (
+            <li key={assumption}>{assumption}</li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
 
-function TracePanel({ trace }: { trace: AgentTrace }) {
+export function TracePanel({ trace }: { trace: AgentTrace }) {
   return (
     <section className="section-card" aria-labelledby="trace-heading">
       <div className="section-card__heading">
@@ -782,7 +829,10 @@ function TracePanel({ trace }: { trace: AgentTrace }) {
           <p className="eyebrow">Judge-visible safe trace</p>
           <h2 id="trace-heading">Persisted graph and tool steps</h2>
         </div>
-        <span className="calculation-pill">{trace.run.status} · {trace.steps.length} steps</span>
+        <div>
+          <span className="calculation-pill">{trace.run.status} · {trace.steps.length} steps</span>
+          <p className="source-line">Trace ID: <code>{trace.run.run_id}</code></p>
+        </div>
       </div>
       <ol className="trace-list">
         {trace.steps.map((step) => (

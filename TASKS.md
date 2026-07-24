@@ -155,8 +155,12 @@ The Tier 0 backend and frontend are integrated on
 - [x] Loading, empty, error, retry, and unavailable states
 - [ ] Bengali/English text toggle if time remains
 - [x] Mobile responsive layout
-- [x] Isolate product fixtures from the live conversation runtime path
-- [x] Connect typed frontend API boundaries to live Tier 0 endpoints
+- [x] Remove mock results from every production runtime route; keep
+  contract-shaped fixtures under frontend tests only
+- [x] Connect strict frontend types to the typed Pydantic/OpenAPI Tier 0
+  safe-output variants and existing live endpoints
+- [x] Verify three crop cards, ranking breakdowns, finance assumptions, dated
+  calendar activities, citations, and trace IDs with frontend tests
 - [x] Connect progress streaming and verify ordering, failure, same-thread
   resume, sanitization, desktop rendering, and mobile responsiveness
 

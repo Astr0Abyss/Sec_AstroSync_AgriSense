@@ -114,6 +114,7 @@ through `.gitignore`.
 - `apps/api/tests/support/local_demo_app.py`
 - `apps/api/tests/support/tier0.py`
 - `apps/api/tests/test_agent_workflow.py`
+- `apps/api/tests/test_frontend_api_contract.py`
 - `apps/api/tests/test_config.py`
 - `apps/api/tests/test_conversations.py`
 - `apps/api/tests/test_crop_ranking_engine.py`
@@ -160,19 +161,16 @@ through `.gitignore`.
 - `apps/web/app/traces/[runId]/page.tsx`
 - `apps/web/app/system/page.tsx`
 - `apps/web/components/app-shell.tsx`
-- `apps/web/components/fixture-notice.tsx`
 - `apps/web/components/page-header.tsx`
 - `apps/web/components/chat/intake-chat.tsx`
-- `apps/web/components/crops/crop-comparison.tsx`
-- `apps/web/components/calendar/season-calendar.tsx`
-- `apps/web/components/finance/financial-projection.tsx`
-- `apps/web/components/trace/agent-trace.tsx`
+- `apps/web/components/trace/live-agent-trace.tsx`
 - `apps/web/components/system/system-status.tsx`
-- `apps/web/components/states/state-gallery.tsx`
-- `apps/web/components/states/state-panel.tsx`
-- `apps/web/lib/mock-fixtures.ts`
 - `apps/web/lib/agent-api.ts`
-- `apps/web/lib/use-sse-progress.ts`
+- `apps/web/vitest.config.ts`
+- `apps/web/tests/setup.ts`
+- `apps/web/tests/agent-api.test.ts`
+- `apps/web/tests/tier0-results.test.tsx`
+- `apps/web/tests/fixtures/tier0-results.ts`
 
 ## Shared contracts
 
