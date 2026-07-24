@@ -47,3 +47,9 @@ def test_blank_required_string_is_missing() -> None:
     intake = FarmerIntake(location="   ")
 
     assert detect_missing_fields(intake)[0] == "location"
+
+
+def test_budget_accepts_explicit_bdt_currency_words() -> None:
+    intake = FarmerIntake(budget="BDT 300,000")  # type: ignore[arg-type]
+
+    assert intake.budget == Decimal("300000")

@@ -1135,6 +1135,8 @@ def _intake_prompt(message: str, current: FarmerIntake, language: str) -> str:
     return (
         "Extract only explicitly stated farmer facts into the supplied JSON schema. "
         "Never guess missing values. Keep absent values null. "
+        "Return budget as a numeric BDT amount without currency words. "
+        "Return farm size as a numeric value with its separate unit. "
         f"Language: {language}. Existing confirmed fields must not be changed. "
         f"Existing field names: {sorted(current.model_fields_set)}. "
         f"Farmer message: {message}"

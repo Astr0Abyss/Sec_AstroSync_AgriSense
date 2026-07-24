@@ -1,9 +1,20 @@
 # Deployment Plan
 
+## Current production status
+
+Deployed and live-journey verified on 24 July 2026:
+
+- Frontend: https://agrisense-ai-tier0.vercel.app
+- Backend: https://sec-agrisense.duckdns.org
+- FastAPI service: `iut-agent-api` (active and enabled)
+- Temporary service: `iut-test-api` (retained, stopped, disabled)
+- Alembic: `20260724_0002`
+- Nginx: HTTPS proxy to loopback port 3001 with SSE buffering disabled
+
 ## Frontend
 
 - Next.js on Vercel
-- Production branch: `main`
+- Deployment branch: `deploy/tier0-production`
 - Environment variable:
 
 ```env
@@ -35,7 +46,7 @@ sudo apt install -y python3 python3-venv python3-pip libpq-dev build-essential
 8. Run internal and public health checks.
 9. Roll back symlink/service if unhealthy.
 
-## Planned systemd unit
+## Systemd unit
 
 ```ini
 [Unit]
@@ -56,13 +67,17 @@ TimeoutStartSec=60
 TimeoutStopSec=20
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
 UMask=027
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Codex must adapt paths to the actual repository and test the unit before enabling it.
+The deployed unit is versioned at
+`deployment/systemd/iut-agent-api.service`. `ProtectHome=read-only` is required
+so psycopg can read the deploy user’s PostgreSQL TLS trust path.
 
 ## Nginx and HTTPS
 
@@ -70,19 +85,19 @@ Codex must adapt paths to the actual repository and test the unit before enablin
 - proxy to `127.0.0.1:3001`
 - add Certbot certificate
 - preserve request IDs and forwarding headers
-- configure reasonable timeouts for SSE
+- disable proxy buffering/cache and emit `X-Accel-Buffering: no`
+- use 180-second read/send timeouts for SSE
 
 ## CORS
 
-Allow only:
-
-- local development origin
-- actual Vercel production domain
+Production allows only `https://agrisense-ai-tier0.vercel.app`. Local
+development uses its separate ignored environment.
 
 Do not use wildcard credentials-enabled CORS.
 
 ## Production database
 
-- Apply reviewed migrations to Neon production only after development tests.
-- Ingest the same source manifest and corpus version.
+- The reviewed revisions are applied through `20260724_0002`.
+- The authorized target contains the verified seven-crop structured data and
+  42 pgvector chunks; the live retrieval path was exercised in production.
 - Store production URLs only in `/opt/iut-agent/shared/.env` with mode `600`.

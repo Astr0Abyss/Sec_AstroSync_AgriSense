@@ -180,7 +180,7 @@ class HttpStructuredModelProvider:
             input_tokens = _usage_value(usage, "input_tokens", "prompt_tokens")
             output_tokens = _usage_value(usage, "output_tokens", "completion_tokens")
             return decoded, input_tokens, output_tokens
-        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        except (IndexError, json.JSONDecodeError, KeyError, TypeError, ValueError):
             raise ModelProviderError(
                 ModelFailureCode.INVALID_RESPONSE,
                 "The model provider returned an invalid structured response.",
@@ -196,6 +196,7 @@ class HttpStructuredModelProvider:
         json_schema: dict[str, Any],
     ) -> httpx.Response:
         key = self._api_key.get_secret_value()
+        strict_schema = _strict_json_schema(json_schema)
         if self._api_style == "responses":
             return await client.post(
                 f"{self._base_url}/responses",
@@ -209,7 +210,7 @@ class HttpStructuredModelProvider:
                         "format": {
                             "type": "json_schema",
                             "name": schema_name,
-                            "schema": json_schema,
+                            "schema": strict_schema,
                             "strict": True,
                         }
                     },
@@ -240,7 +241,7 @@ class HttpStructuredModelProvider:
                     "json_schema": {
                         "name": schema_name,
                         "strict": True,
-                        "schema": json_schema,
+                        "schema": strict_schema,
                     },
                 },
             },
@@ -250,7 +251,19 @@ class HttpStructuredModelProvider:
         if self._api_style == "responses":
             if isinstance(body.get("output_text"), str):
                 return body["output_text"]
-            return body["output"][0]["content"][0]["text"]
+            output = body.get("output")
+            if not isinstance(output, list):
+                raise KeyError("output")
+            for item in output:
+                if not isinstance(item, dict):
+                    continue
+                content = item.get("content")
+                if not isinstance(content, list):
+                    continue
+                for block in content:
+                    if isinstance(block, dict) and isinstance(block.get("text"), str):
+                        return block["text"]
+            raise KeyError("output_text")
         if self._api_style == "gemini":
             return body["candidates"][0]["content"]["parts"][0]["text"]
         return body["choices"][0]["message"]["content"]
@@ -378,6 +391,25 @@ def _usage_value(usage: object, *names: str) -> int | None:
         if isinstance(value, int) and value >= 0:
             return value
     return None
+
+
+def _strict_json_schema(value: Any) -> Any:
+    """Return the strict subset required by OpenAI-compatible JSON schemas."""
+    if isinstance(value, list):
+        return [_strict_json_schema(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+
+    normalized = {
+        key: _strict_json_schema(item)
+        for key, item in value.items()
+        if key not in {"default", "pattern"}
+    }
+    properties = normalized.get("properties")
+    if normalized.get("type") == "object" and isinstance(properties, dict):
+        normalized["additionalProperties"] = False
+        normalized["required"] = list(properties)
+    return normalized
 
 
 def _duration_ms(started: float) -> int:

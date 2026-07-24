@@ -34,6 +34,12 @@ class DemoSession:
     def __init__(self, contexts: DemoContextRepository) -> None:
         self._contexts = contexts
 
+    def add(self, model: Any) -> None:
+        del model
+
+    async def flush(self) -> None:
+        return None
+
     def add_all(self, models: list[Any]) -> None:
         conversation = next(model for model in models if isinstance(model, Conversation))
         self._contexts.add(

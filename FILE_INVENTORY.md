@@ -2,7 +2,8 @@
 
 This inventory lists the intentional, non-ignored repository files through the
 Phase 3 RAG/memory foundation, location/weather APIs, deterministic engines,
-the Tier 0 LangGraph pipeline, and the integrated Next.js workflow.
+the Tier 0 LangGraph pipeline, the integrated Next.js workflow, and the
+production deployment artifacts.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -12,6 +13,7 @@ through `.gitignore`.
 - `.env.example`
 - `.github/workflows/ci.yml`
 - `.gitignore`
+- `.vercelignore`
 - `AGENTS.md`
 - `FILE_INVENTORY.md`
 - `PROJECT_MINDMAP.md`
@@ -22,6 +24,7 @@ through `.gitignore`.
 - `package.json`
 - `pnpm-lock.yaml`
 - `pnpm-workspace.yaml`
+- `vercel.json`
 
 ## FastAPI application
 
@@ -208,8 +211,13 @@ through `.gitignore`.
 - `data/phase2_crop_handoff/data/crops/validation_report.md`
 - `deployment/README.md`
 - `deployment/nginx/README.md`
+- `deployment/nginx/sec-agrisense.conf`
 - `deployment/scripts/README.md`
+- `deployment/scripts/health-check.sh`
+- `deployment/scripts/production_preflight.py`
+- `deployment/scripts/rollback.sh`
 - `deployment/systemd/README.md`
+- `deployment/systemd/iut-agent-api.service`
 - `scripts/README.md`
 - `scripts/verify.ps1`
 - `tests/README.md`

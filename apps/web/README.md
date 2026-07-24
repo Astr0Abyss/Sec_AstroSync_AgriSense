@@ -2,6 +2,8 @@
 
 Responsive Next.js App Router interface for the complete Tier 0 workflow.
 
+Production: https://agrisense-ai-tier0.vercel.app
+
 ## Configuration
 
 ```env
@@ -13,6 +15,12 @@ fallback. When this variable is absent the client uses the current origin.
 Cross-origin environments must configure the public FastAPI origin. This is
 the only frontend runtime variable. Never expose database URLs, model keys,
 credentials, tokens, or other server settings through `NEXT_PUBLIC_*`.
+
+The Vercel production project sets:
+
+```env
+NEXT_PUBLIC_API_URL=https://sec-agrisense.duckdns.org
+```
 
 ## Commands
 

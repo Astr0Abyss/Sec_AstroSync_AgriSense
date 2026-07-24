@@ -3,8 +3,10 @@
 ## Public endpoints
 
 ```text
-Frontend: assigned by Vercel
+Frontend: https://agrisense-ai-tier0.vercel.app
 Backend: https://sec-agrisense.duckdns.org
+Health: https://sec-agrisense.duckdns.org/health
+API docs: https://sec-agrisense.duckdns.org/docs
 VPS public IPv4: 89.124.108.156
 Internal backend: http://127.0.0.1:3001
 ```
@@ -15,9 +17,11 @@ Internal backend: http://127.0.0.1:3001
 ssh deploy@89.124.108.156
 ```
 
-## Existing VPS caution
+## Current VPS state
 
-The disposable `iut-test-api` service is the current known-good readiness service. Do not remove it until the FastAPI production service has passed internal and public health checks.
+`iut-agent-api` is the active and enabled production service.
+`iut-test-api` is retained but stopped and disabled as a rollback boundary.
+Nginx proxies only to `127.0.0.1:3001`; the application port is not public.
 
 ## Install Python runtime dependencies on VPS
 
@@ -26,16 +30,16 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-pip libpq-dev build-essential
 ```
 
-## Planned application directory
+## Application directory
 
 ```text
-/opt/iut-agent/app
+/opt/iut-agent/current
 /opt/iut-agent/shared/.env
 /opt/iut-agent/releases
 /opt/iut-agent/scripts
 ```
 
-## Planned FastAPI service
+## FastAPI service
 
 Service name:
 
@@ -43,11 +47,10 @@ Service name:
 iut-agent-api.service
 ```
 
-Expected command after a separately reviewed deployment:
+Current command:
 
 ```bash
-/opt/iut-agent/app/.venv/bin/uvicorn agrisense_api.main:app \
-  --app-dir /opt/iut-agent/app/apps/api \
+/opt/iut-agent/current/apps/api/.venv/bin/uvicorn agrisense_api.main:app \
   --host 127.0.0.1 \
   --port 3001 \
   --workers 2 \
@@ -83,9 +86,14 @@ sudo nginx -t
 sudo systemctl reload nginx
 ```
 
+The checked-in Nginx template disables proxy buffering/cache, sends
+`X-Accel-Buffering: no`, and uses 180-second read/send timeouts for SSE.
+CORS allows only `https://agrisense-ai-tier0.vercel.app` in production.
+
 ## HTTPS
 
-After Nginx has `server_name sec-agrisense.duckdns.org;`:
+The current Let’s Encrypt certificate is installed for
+`sec-agrisense.duckdns.org`. Renewal remains managed by Certbot:
 
 ```bash
 sudo apt install -y certbot python3-certbot-nginx
@@ -95,20 +103,23 @@ sudo certbot renew --dry-run
 
 ## Database safety
 
-- Use the Neon development branch during implementation.
+- Use only the explicitly approved Neon target.
 - Use `DATABASE_URL` for runtime.
 - Use `DATABASE_URL_DIRECT` for Alembic and ingestion.
 - Never print connection strings.
-- Do not apply migrations to production without explicit approval.
+- Current authorized Alembic revision: `20260724_0002`.
+- Do not apply a future migration without explicit approval.
 
 ## Deployment gate
 
-Do not switch Nginx from the test service to FastAPI until all pass:
+The 24 July 2026 deployment passed:
 
-1. migration completed on development
+1. migration current/upgrade/current at `20260724_0002`
 2. backend tests pass
 3. internal `/health` passes
 4. internal `/ready` confirms database and graph persistence
-5. public temporary path or alternate port test passes
+5. isolated loopback port 3002 and public HTTPS tests pass
 6. environment file permissions are `600`
-7. rollback command is documented
+7. rollback command is installed
+8. Vercel build is READY
+9. the public farmer journey completes through refresh persistence

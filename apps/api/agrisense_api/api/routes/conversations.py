@@ -29,15 +29,19 @@ async def create_conversation(
     user_id = uuid4()
     farm_id = uuid4()
     conversation_id = uuid4()
+    session.add(
+        User(
+            id=user_id,
+            external_subject=f"anonymous:{user_id}",
+            display_name=payload.farmer_name,
+            preferred_language=payload.language,
+        )
+    )
+    await session.flush()
+    session.add(Farm(id=farm_id, user_id=user_id, name=payload.farm_name or "My farm"))
+    await session.flush()
     session.add_all(
         [
-            User(
-                id=user_id,
-                external_subject=f"anonymous:{user_id}",
-                display_name=payload.farmer_name,
-                preferred_language=payload.language,
-            ),
-            Farm(id=farm_id, user_id=user_id, name=payload.farm_name or "My farm"),
             FarmProfile(
                 id=uuid4(),
                 farm_id=farm_id,

@@ -14,10 +14,17 @@ from agrisense_api.main import create_app
 class RecordingSession:
     def __init__(self) -> None:
         self.models: list[Any] = []
+        self.flush_positions: list[int] = []
         self.commits = 0
+
+    def add(self, model: Any) -> None:
+        self.models.append(model)
 
     def add_all(self, models: list[Any]) -> None:
         self.models.extend(models)
+
+    async def flush(self) -> None:
+        self.flush_positions.append(len(self.models))
 
     async def commit(self) -> None:
         self.commits += 1
@@ -45,4 +52,5 @@ async def test_create_conversation_builds_one_isolated_graph_thread() -> None:
     assert payload["conversation_id"] == payload["thread_id"]
     assert payload["status"] == "active"
     assert len(session.models) == 4
+    assert session.flush_positions == [1, 2]
     assert session.commits == 1

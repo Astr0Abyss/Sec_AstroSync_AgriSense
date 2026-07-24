@@ -6,6 +6,8 @@ deterministic engines, and the controlled Tier 0 LangGraph backend pipeline.
 The graph uses the real location, weather, pgvector retrieval, crop-ranking,
 finance, calendar, memory, persistence, and trace services.
 
+Production: https://sec-agrisense.duckdns.org
+
 ## Requirements
 
 - Python 3.12 or newer
@@ -102,6 +104,13 @@ outputs are required. All-provider failure returns a safe classified result.
 The final model receives immutable deterministic outputs and cannot call or
 replace the scoring, finance, or date engines.
 
+OpenAI-compatible strict schemas are normalized before transport: every object
+property is required while optional values remain nullable, defaults and
+unsupported regex lookarounds are removed, and the returned payload is still
+validated by the original Pydantic model. Responses payload parsing skips
+reasoning items and selects the actual text block. Farmer-supplied BDT strings
+are normalized deterministically before Decimal validation.
+
 Location search uses an identifying, configurable `NOMINATIM_USER_AGENT`,
 successful-result caching, and the public-service one-request-per-second
 minimum. Weather responses preserve provider values/units, retrieval time,
@@ -190,8 +199,9 @@ reserved for reviewed Alembic migrations and checkpointer/index administration.
 Phase 3 runtime ingestion and retrieval use `DATABASE_URL`.
 
 Domain models inherit from `agrisense_api.db.base.Base`. Alembic uses that
-shared `Base.metadata`. Neon development is verified at `20260724_0002`; this
-does not authorize production migration.
+shared `Base.metadata`. The authorized production target is verified at
+`20260724_0002`. Future migrations still require separate review and
+authorization.
 
 The session dependency is `agrisense_api.db.session.get_db_session`. It owns
 session cleanup but deliberately does not auto-commit; deterministic service or

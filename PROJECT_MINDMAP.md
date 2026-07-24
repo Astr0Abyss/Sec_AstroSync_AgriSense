@@ -8,6 +8,8 @@ LangGraph backend is implemented with PostgreSQL checkpoints, real service
 adapters, crop-selection resume, persistence, safe SSE progress, and trace
 capture. The responsive Next.js conversation and trace routes complete that
 flow through the real API; production runtime paths contain no mock results.
+The Vercel frontend, HTTPS FastAPI VPS service, authorized Neon target, CORS,
+SSE proxy, and complete public farmer journey are production verified.
 
 ## Status legend
 
@@ -22,12 +24,12 @@ flow through the real API; production runtime paths contain no mock results.
 
 ```mermaid
 flowchart LR
-    U["Farmer / judge"] --> WEB["Next.js Tier 0 workflow<br/>COMPLETE"]
-    WEB -->|"HTTP + ordered SSE"| API["FastAPI Tier 0 API<br/>COMPLETE"]
+    U["Farmer / judge"] --> WEB["Next.js on Vercel<br/>COMPLETE"]
+    WEB -->|"HTTPS + ordered SSE"| API["FastAPI on VPS<br/>COMPLETE"]
     API -->|"progress SSE"| SSE["Safe workflow progress<br/>COMPLETE backend"]
     SSE -.-> WEB
-    API --> DB["Async SQLAlchemy + Neon development<br/>FOUNDATION"]
-    DB --> MIG["Alembic revisions 0001 + 0002<br/>COMPLETE / development applied"]
+    API --> DB["Async SQLAlchemy + authorized Neon<br/>COMPLETE"]
+    DB --> MIG["Alembic revisions 0001 + 0002<br/>COMPLETE / applied"]
 
     API --> GRAPH["Controlled LangGraph Tier 0 workflow<br/>COMPLETE backend"]
     GRAPH --> NODES["Intake, location, evidence, planning nodes<br/>COMPLETE"]
@@ -51,8 +53,8 @@ Solid arrows are implemented calls or bounded foundations. Dotted arrows show
 planned or deferred integrations. The graph uses the real location, weather,
 Neon pgvector, crop-ranking, finance, calendar, memory, persistence, and trace
 boundaries. Automated tests replace model/provider HTTP only and retain the
-real deterministic engines. bdapps and production infrastructure remain
-untouched.
+real deterministic engines. Production infrastructure is deployed and
+verified; bdapps remains untouched.
 
 ## Main folders and purposes
 
@@ -66,7 +68,7 @@ untouched.
 | `docs/` | **COMPLETE** | Architecture, Tier 0 acceptance, API, RAG, tools, finance, UX, testing, deployment, security, and backlog specifications. |
 | `.github/workflows/` | **COMPLETE** | Phase 1 backend and frontend CI checks. |
 | `scripts/` | **COMPLETE** | Local combined verification entry point. |
-| `deployment/` | **FOUNDATION** | Reserved Nginx, systemd, and deployment-script boundaries; nothing is deployed. |
+| `deployment/` | **COMPLETE** | Deployed Nginx, systemd, production preflight, health-check, and rollback artifacts. |
 | `references/` | **COMPLETE** | Sanitized problem, infrastructure, and external-service references. |
 | `tests/` | **FOUNDATION** | Reserved cross-application test boundary. |
 
@@ -76,7 +78,7 @@ untouched.
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
 | Next.js | **COMPLETE** | `apps/web/app/`, `apps/web/components/`, `apps/web/lib/agent-api.ts`, `apps/web/lib/conversation-session.ts`, `apps/web/tests/` | The live conversation route creates a thread, uses abortable mutations and SSE, polls/replays after disconnect, deduplicates canonical milestones, restores same-tab IDs and explicit intake from versioned `sessionStorage`, handles location/crop interrupts, and renders weather, three crops, score/finance assumptions, RAG citations, calendar, and trace ID. The dynamic trace route reads the persisted trace API; legacy preview URLs redirect to the real workflow. |
-| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` | Async runtime connection plus reviewed Phase 1 and Phase 3 revisions. Neon development is at `20260724_0002`; no HNSW index exists and production is unchanged. |
+| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` | Async runtime connection plus reviewed Phase 1 and Phase 3 revisions. The authorized production target is at `20260724_0002`; no HNSW index exists. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `schemas/agent.py`, `apps/web/lib/agent-api.ts`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Health/readiness/error contracts and all Tier 0 agent safe-output variants are typed in Pydantic/OpenAPI and mirrored by strict frontend types. Unimplemented standalone plan/recommendation routes remain explicitly planned. |
 | Memory | **COMPLETE** | `agent/checkpoint.py`, `agent/context.py`, `memory/repository.py`, `api/routes/conversations.py`, integration tests | `conversation_id` is the LangGraph `thread_id`; conversation shells, checkpoints, relational profiles, messages, summaries, and final results are persisted and Neon-tested. |
 | RAG | **COMPLETE** | `rag/`, `agent/services.py`, `db/models/crop_data.py`, Phase 3 and Tier 0 tests | Idempotent ingestion, real 1536-dimensional embeddings, typed retrieval, graph integration, citations, safe empty/low-confidence handling, and a 20-query real Neon semantic evaluation are complete. RAG remains explanation/citation-only and cannot feed finance calculations. |
@@ -149,8 +151,8 @@ explicit downgrades.
 
 | Decision | Repository status |
 |---|---|
-| Next.js application on Vercel | Next.js **COMPLETE**; Vercel deployment **PLANNED** |
-| FastAPI application on the VPS | FastAPI **COMPLETE**; VPS deployment **PLANNED** |
+| Next.js application on Vercel | **COMPLETE** at `https://agrisense-ai-tier0.vercel.app` |
+| FastAPI application on the VPS | **COMPLETE** at `https://sec-agrisense.duckdns.org` |
 | Neon PostgreSQL with `pgvector` | Phase 3 schema, data, embeddings, and filtered retrieval **COMPLETE** in development |
 | Postgres-backed LangGraph checkpoints and memory | Checkpoints, relational memory, result persistence, resume, and Neon isolation/integration tests **COMPLETE** for backend |
 | Deterministic weather, crop ranking, finance, and calendar tools | Services, graph integration, source linkage, and persistence **COMPLETE** |
@@ -166,7 +168,7 @@ explicit downgrades.
 | Clerk / NextAuth | **DEFERRED** | Authentication is not required for the bounded Tier 0 demo flow. |
 | Celery / Dramatiq | **DEFERRED** | No separate background-job system is justified yet. |
 | Prometheus / Grafana | **DEFERRED** | Application logging and traces are the current observability boundary. |
-| WebSockets | **DEFERRED** | One-way workflow progress uses planned SSE plus normal HTTP actions. |
+| WebSockets | **DEFERRED** | One-way workflow progress uses deployed SSE plus normal HTTP actions. |
 | Separate vector database | **DEFERRED** | Neon `pgvector` remains the single retrieval store. |
 | Autonomous multi-agent swarm | **DEFERRED** | One controlled LangGraph workflow with specialized nodes is required. |
 

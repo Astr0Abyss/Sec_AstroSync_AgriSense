@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import SecretStr
 
 from agrisense_api.agent.model_routing import (
     AllModelProvidersFailed,
+    HttpStructuredModelProvider,
     IntakeExtraction,
     ModelRouter,
     ModelTask,
+    _strict_json_schema,
 )
 from tests.support.tier0 import ScriptedModelProvider, retryable_timeout
 
@@ -58,3 +61,39 @@ async def test_all_provider_failure_raises_one_sanitized_error() -> None:
 
     assert exc_info.value.safe_message
     assert "key" not in exc_info.value.safe_message.casefold()
+
+
+def test_strict_json_schema_requires_every_object_property() -> None:
+    schema = _strict_json_schema(IntakeExtraction.model_json_schema())
+
+    assert schema["required"] == ["intake", "explicit_fields"]
+    intake = schema["$defs"]["FarmerIntake"]
+    assert intake["required"] == list(intake["properties"])
+    assert all("default" not in field for field in intake["properties"].values())
+    assert schema["$defs"]["FarmSize"]["required"] == ["value", "unit"]
+    assert "pattern" not in schema["$defs"]["FarmSize"]["properties"]["value"]["anyOf"][1]
+
+
+def test_responses_parser_skips_reasoning_items() -> None:
+    provider = HttpStructuredModelProvider(
+        name="openai",
+        model="test-model",
+        api_key=SecretStr("test-key"),
+        base_url="https://example.invalid/v1",
+        api_style="responses",
+        timeout_seconds=1,
+    )
+
+    content = provider._response_content(
+        {
+            "output": [
+                {"type": "reasoning", "content": []},
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": '{"intake": {}}'}],
+                },
+            ]
+        }
+    )
+
+    assert content == '{"intake": {}}'

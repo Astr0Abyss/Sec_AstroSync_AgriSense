@@ -6,9 +6,13 @@ decision in live weather and cited agricultural evidence, ranks at least three
 crops deterministically, resumes after crop selection, and returns a dated
 season plan and deterministic financial projection with a safe trace.
 
-This integration branch contains the complete local Tier 0 path. It is not a
-deployment branch and does not implement bdapps payments, disease detection,
-or any Tier 1/Tier 2 feature.
+The verified Tier 0 path is deployed from `deploy/tier0-production`. It does
+not implement bdapps payments, disease detection, or any Tier 1/Tier 2 feature.
+
+- Frontend: https://agrisense-ai-tier0.vercel.app
+- Backend: https://sec-agrisense.duckdns.org
+- Health: https://sec-agrisense.duckdns.org/health
+- API docs: https://sec-agrisense.duckdns.org/docs
 
 ## Implemented architecture
 
@@ -21,7 +25,8 @@ or any Tier 1/Tier 2 feature.
 - Seven-crop structured relational source data
 - Deterministic crop ranking, season calendar, weather risk, and finance
 - Ordered SSE progress and persisted `agent_runs` / `agent_steps` trace
-- 1536-dimensional `text-embedding-3-large` RAG data in Neon development
+- 1536-dimensional `text-embedding-3-large` RAG data in the authorized Neon
+  target
 
 Numeric calculations read only structured relational records. RAG text is used
 only for agricultural explanations and citations. Missing or incompatible
@@ -35,7 +40,7 @@ apps/web/                    Next.js live Tier 0 UI and labeled fixture previews
 packages/shared/             Small stable frontend contracts
 data/phase2_crop_handoff/    Validated seven-crop structured/RAG handoff
 docs/                        Architecture, contracts, testing, and operations
-deployment/                  Reserved boundary; nothing is deployed
+deployment/                  Versioned systemd, Nginx, preflight, health, rollback
 ```
 
 Read `AGENTS.md` and `PROJECT_MINDMAP.md` before changing any feature.
@@ -115,13 +120,14 @@ No test runs `alembic upgrade`.
 | Conversation route and complete Tier 0 UI | Real API/SSE path |
 | Location and weather services | Real adapters; mocked HTTP in automated tests |
 | Crop ranking, calendar, finance, weather risk | Real deterministic code |
-| Neon data, RAG, memory, checkpoints | Real development integration |
+| Neon data, RAG, memory, checkpoints | Real authorized production runtime |
 | Model calls | Configured providers; fake structured responses in automated tests |
 | Standalone recommendation/plan/trace preview routes | Labeled UI fixtures |
-| bdapps, deployment, production migration | Deferred / not performed |
+| VPS, HTTPS, CORS, SSE proxy, Vercel | Deployed and live-journey verified |
+| bdapps | Deferred / not performed |
 
 ## Safety
 
-No production database, deployment, DNS, VPS, billing, payment, push-to-main,
-or migration action belongs to routine local verification. See `RUNBOOK.md`
-before any infrastructure action.
+The authorized production migration and deployment were completed on 24 July
+2026. Routine verification must not reapply migrations, alter VPS/DNS, incur
+billing, or push to `main`. See `RUNBOOK.md` before any infrastructure action.

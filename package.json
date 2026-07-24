@@ -15,5 +15,8 @@
     "web:lint": "pnpm --filter @agrisense/web lint",
     "web:typecheck": "pnpm --filter @agrisense/web typecheck",
     "web:build": "pnpm --filter @agrisense/web build"
+  },
+  "devDependencies": {
+    "next": "16.2.11"
   }
 }

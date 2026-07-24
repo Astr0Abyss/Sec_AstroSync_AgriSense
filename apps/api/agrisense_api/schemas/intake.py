@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+_BDT_AMOUNT = re.compile(
+    r"(?i)^\s*(?:bdt|tk\.?)?\s*(\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:bdt|tk\.?)?\s*$"
+)
 
 
 class FarmSizeUnit(StrEnum):
@@ -46,6 +51,16 @@ class FarmerIntake(BaseModel):
             stripped = value.strip()
             return stripped or None
         return value
+
+    @field_validator("budget", mode="before")
+    @classmethod
+    def normalize_bdt_budget(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        match = _BDT_AMOUNT.fullmatch(value)
+        if match is None:
+            return value
+        return Decimal(match.group(1).replace(",", ""))
 
 
 REQUIRED_INTAKE_FIELDS: Final[tuple[str, ...]] = (

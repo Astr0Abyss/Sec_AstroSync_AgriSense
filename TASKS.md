@@ -4,8 +4,9 @@ Status legend: `[ ]` not started, `[-]` in progress, `[x]` complete, `[!]` block
 
 Phase 1 is complete. On 24 July 2026 the approved Neon development database
 was migrated through `20260724_0002` for the Phase 3 RAG/memory foundation.
-The Tier 0 backend and frontend are integrated and final acceptance is verified
-on `test/tier0-acceptance`. Production was not accessed or changed.
+The Tier 0 backend and frontend are integrated, accepted, and deployed from
+`deploy/tier0-production`. The public Vercel-to-VPS-to-Neon farmer journey was
+completed and refresh persistence verified on 24 July 2026.
 
 ## Phase 0 — Confirm foundations
 
@@ -13,10 +14,11 @@ on `test/tier0-acceptance`. Production was not accessed or changed.
 - [ ] Confirm branch ownership
 - [x] Confirm `.env.local` is ignored
 - [x] Confirm Neon development pooled/direct URLs work
-- [ ] Confirm DuckDNS resolves to VPS
-- [ ] Configure HTTPS for `sec-agrisense.duckdns.org`
-- [ ] Test OpenAI key with a minimal Responses API call
-- [ ] Test NVIDIA GLM-5.2 key
+- [x] Confirm DuckDNS resolves to VPS
+- [x] Configure HTTPS for `sec-agrisense.duckdns.org`
+- [x] Test OpenAI key with minimal Responses and strict structured-output calls
+- [!] NVIDIA GLM-5.2 is configured but its live request timed out; production
+  uses OpenAI primary and keeps the bounded safe fallback
 - [ ] Test Gemini API key separately; do not assume Gemini consumer subscription includes API quota
 - [ ] Create OpenAI project spend alert/cap
 
@@ -190,14 +192,15 @@ on `test/tier0-acceptance`. Production was not accessed or changed.
   duplicate crop selection safety, and failed-event presentation
 - [x] Verify Neon development readiness, seven-crop repository, filtered RAG
   retrieval, checkpoint resume, memory isolation, and result persistence
-- [ ] Deploy FastAPI to VPS beside test service
-- [ ] Configure production systemd unit
-- [ ] Update Nginx upstream
-- [ ] Configure HTTPS and CORS
-- [ ] Deploy frontend to Vercel
-- [ ] Apply reviewed production migrations
-- [ ] Ingest production RAG corpus
-- [ ] Run smoke tests
+- [x] Deploy FastAPI to VPS after isolated loopback verification
+- [x] Configure and enable the hardened production systemd unit
+- [x] Update Nginx upstream and disable SSE buffering
+- [x] Configure HTTPS and exact-origin CORS
+- [x] Deploy frontend to Vercel
+- [x] Apply reviewed production migrations through `20260724_0002`
+- [x] Confirm the authorized production target contains the verified structured
+  crop data and pgvector RAG corpus
+- [x] Run public health, CORS, SSE, provider, and complete farmer-journey smoke tests
 - [ ] Verify reboot recovery
 - [x] Verify no secrets in repository, responses, logs, or frontend build
 
@@ -207,7 +210,7 @@ on `test/tier0-acceptance`. Production was not accessed or changed.
 - [x] Record the final farmer-journey, RAG, finance, refresh, trace, security,
   and real-versus-mocked evidence in `docs/TIER0_ACCEPTANCE_REPORT.md`
 - [ ] Add bdapps CaaS sandbox only after Tier 0 is stable
-- [ ] Finish README real-vs-mock table
+- [x] Finish README real-vs-mock table
 - [ ] Prepare four-minute demo
 - [ ] Prepare two-to-three-minute Q&A
 - [ ] Record backup demo after final build

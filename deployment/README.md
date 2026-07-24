@@ -1,11 +1,11 @@
-# Deployment boundary
+# Production deployment
 
-Phase 1 reserves this directory for reviewed deployment assets. It does not
-deploy or alter the prepared VPS.
+These reviewed assets back the live Tier 0 deployment completed on 24 July
+2026.
 
-- `nginx/` will hold the reverse-proxy configuration.
-- `systemd/` will hold the FastAPI service unit.
-- `scripts/` will hold release, health-check, and rollback scripts.
+- `nginx/` contains the HTTPS/SSE reverse-proxy configuration.
+- `systemd/` contains the enabled FastAPI service unit.
+- `scripts/` contains safe preflight, health-check, and rollback utilities.
 
-Future backend processes must bind to `127.0.0.1:3001`. Do not enable any
-asset from this directory without a separate deployment review.
+The backend binds only to `127.0.0.1:3001`. Future infrastructure or migration
+changes still require a separate deployment review.

@@ -1,0 +1,25 @@
+[Unit]
+Description=AgriSense Tier 0 FastAPI
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/opt/iut-agent/current/apps/api
+EnvironmentFile=/opt/iut-agent/shared/.env
+ExecStart=/opt/iut-agent/current/apps/api/.venv/bin/uvicorn agrisense_api.main:app --host 127.0.0.1 --port 3001 --workers 2 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+TimeoutStartSec=60
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+RestrictSUIDSGID=true
+UMask=027
+
+[Install]
+WantedBy=multi-user.target
