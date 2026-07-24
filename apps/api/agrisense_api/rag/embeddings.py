@@ -38,7 +38,19 @@ class OpenAIEmbeddingProvider:
         self.model = model
         self.dimensions = dimensions
         self._base_url = base_url.rstrip("/")
-        self._timeout_seconds = timeout_seconds
+        self._client = httpx.AsyncClient(
+            timeout=httpx.Timeout(
+                connect=5.0,
+                read=timeout_seconds,
+                write=10.0,
+                pool=5.0,
+            ),
+            limits=httpx.Limits(
+                max_connections=10,
+                max_keepalive_connections=5,
+                keepalive_expiry=30.0,
+            ),
+        )
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
@@ -54,12 +66,11 @@ class OpenAIEmbeddingProvider:
             "Content-Type": "application/json",
         }
         try:
-            async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
-                response = await client.post(
-                    f"{self._base_url}/embeddings",
-                    headers=headers,
-                    json=payload,
-                )
+            response = await self._client.post(
+                f"{self._base_url}/embeddings",
+                headers=headers,
+                json=payload,
+            )
         except httpx.HTTPError as exc:
             raise EmbeddingProviderError(
                 f"Embedding request failed: {type(exc).__name__}"
@@ -79,7 +90,7 @@ class OpenAIEmbeddingProvider:
         return embeddings
 
     async def close(self) -> None:
-        """Match the provider lifecycle contract; requests use bounded clients."""
+        await self._client.aclose()
 
 
 class FakeEmbeddingProvider:

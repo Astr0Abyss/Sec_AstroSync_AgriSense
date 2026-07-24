@@ -618,7 +618,8 @@ async def test_intake_provider_outage_returns_targeted_follow_up() -> None:
     assert run["status"] == "waiting_for_input"
     assert run["error_code"] is None
     assert run["safe_output"]["requested_field"] == "location"
-    assert "Gemini" in run["safe_output"]["message"]
+    assert "example format" in run["safe_output"]["message"]
+    assert "Gemini" not in run["safe_output"]["message"]
     assert context.failed_conversations == []
     serialized = json.dumps(run)
     assert "api_key" not in serialized

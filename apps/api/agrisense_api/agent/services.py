@@ -23,7 +23,7 @@ from agrisense_api.engines.schemas import (
     WaterAvailability,
     WeatherObservation,
 )
-from agrisense_api.rag.embeddings import OpenAIEmbeddingProvider
+from agrisense_api.rag.embeddings import EmbeddingProvider, OpenAIEmbeddingProvider
 from agrisense_api.rag.retrieval import PgvectorRetriever
 from agrisense_api.rag.schemas import RagRetrievalQuery, RagRetrievalResult
 from agrisense_api.schemas.agent import ConfirmedLocation
@@ -88,6 +88,7 @@ class RealAgentServices:
         session: AsyncSession,
         settings: Settings,
         location_service: LocationSearchService,
+        embedding_provider: EmbeddingProvider | None = None,
     ) -> None:
         crop_repository = SqlAlchemyCropDataRepository(session)
         self._session = session
@@ -97,6 +98,7 @@ class RealAgentServices:
         self._ranking = DeterministicCropRankingEngine(crop_repository)
         self._finance = DeterministicFinancialEngine(crop_repository)
         self._calendar = DeterministicSeasonCalendarEngine(crop_repository)
+        self._embedding_provider = embedding_provider
 
     async def search_locations(self, location_text: str) -> LocationSearchResult:
         parts = [part.strip() for part in location_text.split(",") if part.strip()]
@@ -126,20 +128,24 @@ class RealAgentServices:
         crop_id: str | None = None,
         top_k: int = 5,
     ) -> list[RagRetrievalResult]:
-        if self._settings.openai_api_key is None:
-            raise AgentServiceError(
-                "embedding_provider_not_configured",
-                "Agricultural evidence retrieval is not configured.",
+        provider = self._embedding_provider
+        local_provider: OpenAIEmbeddingProvider | None = None
+        if provider is None:
+            if self._settings.openai_api_key is None:
+                raise AgentServiceError(
+                    "embedding_provider_not_configured",
+                    "Agricultural evidence retrieval is not configured.",
+                )
+            local_provider = OpenAIEmbeddingProvider(
+                api_key=self._settings.openai_api_key,
+                model=self._settings.openai_embedding_model,
+                dimensions=self._settings.openai_embedding_dimensions,
+                base_url=self._settings.openai_base_url,
+                timeout_seconds=self._settings.http_read_timeout_seconds,
             )
-        embedding_provider = OpenAIEmbeddingProvider(
-            api_key=self._settings.openai_api_key,
-            model=self._settings.openai_embedding_model,
-            dimensions=self._settings.openai_embedding_dimensions,
-            base_url=self._settings.openai_base_url,
-            timeout_seconds=self._settings.http_read_timeout_seconds,
-        )
+            provider = local_provider
         try:
-            retriever = PgvectorRetriever(self._session, embedding_provider)
+            retriever = PgvectorRetriever(self._session, provider)
             return await retriever.retrieve(
                 RagRetrievalQuery(
                     query=query,
@@ -149,7 +155,8 @@ class RealAgentServices:
                 )
             )
         finally:
-            await embedding_provider.close()
+            if local_provider is not None:
+                await local_provider.close()
 
     async def rank_crops(
         self,

@@ -14,6 +14,7 @@ from agrisense_api.core.errors import register_error_handlers
 from agrisense_api.core.logging import configure_logging
 from agrisense_api.core.middleware import RequestIDMiddleware
 from agrisense_api.db.session import DatabaseManager
+from agrisense_api.rag.embeddings import OpenAIEmbeddingProvider
 from agrisense_api.services.location import LocationSearchService
 
 
@@ -23,6 +24,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     database = DatabaseManager(application_settings)
     location_search_service = LocationSearchService(application_settings)
     model_router = build_model_router(application_settings)
+    embedding_provider: OpenAIEmbeddingProvider | None = (
+        OpenAIEmbeddingProvider(
+            api_key=application_settings.openai_api_key,
+            model=application_settings.openai_embedding_model,
+            dimensions=application_settings.openai_embedding_dimensions,
+            base_url=application_settings.openai_base_url,
+            timeout_seconds=application_settings.http_read_timeout_seconds,
+        )
+        if application_settings.openai_api_key is not None
+        else None
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -32,7 +44,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             try:
                 await model_router.aclose()
             finally:
-                await database.dispose()
+                try:
+                    if embedding_provider is not None:
+                        await embedding_provider.close()
+                finally:
+                    await database.dispose()
 
     application = FastAPI(
         title=application_settings.app_name,
@@ -43,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.database = database
     application.state.location_search_service = location_search_service
     application.state.model_router = model_router
+    application.state.embedding_provider = embedding_provider
 
     register_error_handlers(application)
     application.include_router(health_router)

@@ -74,10 +74,12 @@ def get_agent_services(
 ) -> AgentServices:
     settings: Settings = request.app.state.settings
     location_service: LocationSearchService = request.app.state.location_search_service
+    embedding_provider = getattr(request.app.state, "embedding_provider", None)
     return RealAgentServices(
         session=session,
         settings=settings,
         location_service=location_service,
+        embedding_provider=embedding_provider,
     )
 
 

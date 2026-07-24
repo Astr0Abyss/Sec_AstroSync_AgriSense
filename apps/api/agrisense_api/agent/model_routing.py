@@ -304,54 +304,6 @@ class HttpStructuredModelProvider:
         return body
 
 
-class GeminiStructuredModelProvider(HttpStructuredModelProvider):
-    """Low-latency structured intake through Gemini's OpenAI-compatible API."""
-
-    async def _request(
-        self,
-        client: httpx.AsyncClient,
-        *,
-        prompt: str,
-        schema_name: str,
-        json_schema: dict[str, Any],
-    ) -> httpx.Response:
-        key = self._api_key.get_secret_value()
-        strict_schema = _strict_json_schema(json_schema)
-        return await client.post(
-            f"{self._base_url}/chat/completions",
-            headers={"Authorization": f"Bearer {key}"},
-            json={
-                "model": self.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "reasoning_effort": "low",
-                "max_tokens": 600,
-                "response_format": {
-                    "type": "json_schema",
-                    "json_schema": {
-                        "name": schema_name,
-                        "schema": strict_schema,
-                        "strict": True,
-                    },
-                },
-            },
-        )
-
-    def _response_content(self, body: dict[str, Any]) -> object:
-        choices = body.get("choices")
-        if not isinstance(choices, list) or not choices:
-            raise KeyError("choices")
-        choice = choices[0]
-        if not isinstance(choice, dict):
-            raise KeyError("choice")
-        message = choice.get("message")
-        if not isinstance(message, dict):
-            raise KeyError("message")
-        content = message.get("content")
-        if not isinstance(content, str):
-            raise KeyError("content")
-        return content
-
-
 class ModelRouter:
     """Task-aware primary/fallback routing with bounded retries and validation."""
 
@@ -476,17 +428,9 @@ def build_model_router(settings: Settings) -> ModelRouter:
             stream=True,
             max_output_tokens=600,
         )
-    if settings.gemini_api_key is not None:
-        providers["gemini"] = GeminiStructuredModelProvider(
-            name="gemini",
-            model=settings.gemini_intake_model,
-            api_key=settings.gemini_api_key,
-            base_url=settings.gemini_base_url,
-            timeout_seconds=min(bounded_timeout, 8.0),
-        )
     return ModelRouter(
         providers=providers,
-        intake_provider=("openai-intake" if "openai-intake" in providers else "gemini"),
+        intake_provider="openai-intake",
         final_provider="openai-luna",
         fallback_provider="openai-terra",
         timeout_seconds=bounded_timeout,

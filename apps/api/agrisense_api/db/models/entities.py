@@ -69,9 +69,7 @@ class UserSession(Base):
     token_hash: Mapped[str] = mapped_column(sa.String(64), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP_TZ)
-    last_used_at: Mapped[datetime] = mapped_column(
-        TIMESTAMP_TZ, nullable=False, server_default=NOW
-    )
+    last_used_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False, server_default=NOW)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False, server_default=NOW)
 
 

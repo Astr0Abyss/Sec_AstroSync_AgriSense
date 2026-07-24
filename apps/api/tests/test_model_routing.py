@@ -17,7 +17,9 @@ from agrisense_api.agent.model_routing import (
     ModelRouter,
     ModelTask,
     _strict_json_schema,
+    build_model_router,
 )
+from agrisense_api.core.config import Settings
 from tests.support.tier0 import ScriptedModelProvider, retryable_timeout
 
 
@@ -35,6 +37,21 @@ class RecordingHttpClient:
     async def send(self, request: httpx.Request, *, stream: bool = False) -> httpx.Response:
         del stream
         return httpx.Response(status_code=200, request=request, json={})
+
+
+def test_build_router_keeps_gemini_out_of_the_active_tier0_runtime() -> None:
+    router = build_model_router(
+        Settings(
+            app_env="test",
+            database_url=None,
+            database_url_direct=None,
+            openai_api_key=None,
+        )
+    )
+
+    assert router._providers == {}
+    assert router._intake_provider == "openai-intake"
+    assert router._fallback_provider == "openai-terra"
 
 
 async def test_final_timeout_uses_configured_terra_fallback() -> None:

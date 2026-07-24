@@ -375,7 +375,7 @@ class Tier0Workflow:
                 return {
                     "intake": current.model_dump(mode="json"),
                     "intake_warning": (
-                        "I could not safely read that answer with Gemini. "
+                        "I could not safely read that answer with the language model. "
                         "Please use the example format below."
                     ),
                 }
@@ -383,8 +383,7 @@ class Tier0Workflow:
                 current,
                 extracted,
                 block_target_season=(
-                    season_mentions.has_negated_season
-                    and season_mentions.positive_season is None
+                    season_mentions.has_negated_season and season_mentions.positive_season is None
                 ),
             )
             calls = [*state.get("model_calls", []), metadata.safe_dict()]
@@ -1289,6 +1288,7 @@ class Tier0Workflow:
         self._event_sequence += 1
         await self._emit_sink(progress)
 
+
 async def stream_workflow(
     *,
     run_id: UUID,
@@ -1419,8 +1419,10 @@ def _analyze_season_mentions(message: str) -> SeasonMentionAnalysis:
             has_negated = True
             continue
         if positive is None:
-            alias = "Kharif 2" if match.lastgroup == "kharif_2" else (
-                "Kharif 1" if match.lastgroup == "kharif_1" else "Rabi"
+            alias = (
+                "Kharif 2"
+                if match.lastgroup == "kharif_2"
+                else ("Kharif 1" if match.lastgroup == "kharif_1" else "Rabi")
             )
             positive = normalize_target_season(alias)
     return SeasonMentionAnalysis(
