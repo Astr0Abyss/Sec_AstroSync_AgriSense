@@ -63,6 +63,33 @@ async def test_final_timeout_uses_configured_terra_fallback() -> None:
     assert fallback.calls == ["FinalExplanation"]
 
 
+async def test_intake_timeout_uses_configured_terra_fallback() -> None:
+    primary = ScriptedModelProvider("intake", fail=retryable_timeout())
+    fallback = ScriptedModelProvider(
+        "terra",
+        intake_payload={"location": "Rangpur"},
+    )
+    router = ModelRouter(
+        providers={"intake": primary, "terra": fallback},
+        intake_provider="intake",
+        final_provider="intake",
+        fallback_provider="terra",
+        timeout_seconds=1,
+        max_attempts=1,
+    )
+
+    result, metadata = await router.generate(
+        task=ModelTask.INTAKE,
+        prompt="Extract only the stated farm details.",
+        output_type=IntakeExtraction,
+    )
+
+    assert result.intake.location == "Rangpur"
+    assert metadata.provider == "terra"
+    assert metadata.fallback_reason == "model_timeout"
+    assert fallback.calls == ["IntakeExtraction"]
+
+
 async def test_all_provider_failure_raises_one_sanitized_error() -> None:
     primary = ScriptedModelProvider("primary", fail=retryable_timeout())
     fallback = ScriptedModelProvider("fallback", fail=retryable_timeout())

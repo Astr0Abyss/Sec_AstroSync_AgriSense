@@ -104,10 +104,13 @@ reads/writes use pooled `DATABASE_URL`. The setup creates only the official
 LangGraph-managed checkpoint tables and is verified against Neon development;
 it does not run Alembic or alter application tables.
 
-The active language runtime uses only OpenAI Responses API `gpt-5.6-sol`.
-Requests use low reasoning, strict structured Pydantic output, a 1,200-token
-limit, `store=false`, one 15-second attempt, and a lifespan-managed reusable
-HTTP client. Intake skips OpenAI when validated structured input is sufficient.
+The active language runtime uses OpenAI Responses API. Fast vague-input
+extraction uses `gpt-5-mini` with minimal reasoning, strict structured output,
+a 400-token limit, and an eight-second bound. Final explanations use
+`gpt-5.6-luna` with none reasoning, low verbosity, streamed output, and a
+600-token limit. `gpt-5.6-terra` is tried only after timeout, rate limit, or
+invalid structured output. Requests use `store=false` and lifespan-managed
+reusable HTTP clients. Intake skips OpenAI when validated structured input is sufficient.
 An OpenAI intake outage returns the next deterministic targeted question; a
 final-explanation outage returns the complete verified plan with deterministic
 summary text. The model receives immutable outputs and cannot call or replace

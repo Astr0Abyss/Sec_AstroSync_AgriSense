@@ -18,6 +18,7 @@ def test_external_secrets_are_optional() -> None:
     assert settings.database_url is None
     assert settings.database_url_direct is None
     assert settings.openai_api_key is None
+    assert settings.openai_intake_model == "gpt-5-mini"
     assert settings.openai_primary_model == "gpt-5.6-luna"
     assert settings.openai_fallback_model == "gpt-5.6-terra"
     assert settings.gemini_api_key is None

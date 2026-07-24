@@ -44,6 +44,7 @@ class Settings(BaseSettings):
 
     openai_api_key: SecretStr | None = None
     openai_base_url: str = "https://api.openai.com/v1"
+    openai_intake_model: str = "gpt-5-mini"
     openai_primary_model: str = "gpt-5.6-luna"
     openai_fallback_model: str = "gpt-5.6-terra"
     openai_embedding_model: str = "text-embedding-3-large"

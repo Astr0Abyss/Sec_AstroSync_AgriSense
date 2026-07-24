@@ -380,19 +380,13 @@ class ModelRouter:
         output_type: type[OutputModelT],
     ) -> tuple[OutputModelT, ModelCallMetadata]:
         primary_name = self._intake_provider if task is ModelTask.INTAKE else self._final_provider
-        provider_names = (
-            list(dict.fromkeys([primary_name, self._fallback_provider]))
-            if task is ModelTask.FINAL_EXPLANATION
-            else [primary_name]
-        )
+        provider_names = list(dict.fromkeys([primary_name, self._fallback_provider]))
         fallback_reason: str | None = None
 
         for provider_index, provider_name in enumerate(provider_names):
             provider = self._providers.get(provider_name)
             if provider is None:
                 fallback_reason = ModelFailureCode.NOT_CONFIGURED.value
-                if task is ModelTask.FINAL_EXPLANATION:
-                    break
                 continue
             for attempt in range(self._max_attempts):
                 started = monotonic()
@@ -428,16 +422,11 @@ class ModelRouter:
                 except ModelProviderError as exc:
                     error = exc
                 fallback_reason = error.code.value
-                if (
-                    task is ModelTask.FINAL_EXPLANATION
-                    and provider_index == 0
-                    and error.code
-                    not in {
-                        ModelFailureCode.TIMEOUT,
-                        ModelFailureCode.RATE_LIMIT,
-                        ModelFailureCode.INVALID_RESPONSE,
-                    }
-                ):
+                if provider_index == 0 and error.code not in {
+                    ModelFailureCode.TIMEOUT,
+                    ModelFailureCode.RATE_LIMIT,
+                    ModelFailureCode.INVALID_RESPONSE,
+                }:
                     raise AllModelProvidersFailed() from error
                 if not error.retryable or attempt + 1 >= self._max_attempts:
                     break
@@ -454,6 +443,17 @@ def build_model_router(settings: Settings) -> ModelRouter:
     providers: dict[str, StructuredModelProvider] = {}
     bounded_timeout = min(settings.agent_model_timeout_seconds, 15.0)
     if settings.openai_api_key is not None:
+        providers["openai-intake"] = HttpStructuredModelProvider(
+            name="openai",
+            model=settings.openai_intake_model,
+            api_key=settings.openai_api_key,
+            base_url=settings.openai_base_url,
+            timeout_seconds=min(bounded_timeout, 8.0),
+            reasoning_effort="minimal",
+            verbosity="low",
+            stream=False,
+            max_output_tokens=400,
+        )
         providers["openai-luna"] = HttpStructuredModelProvider(
             name="openai",
             model=settings.openai_primary_model,
@@ -486,7 +486,7 @@ def build_model_router(settings: Settings) -> ModelRouter:
         )
     return ModelRouter(
         providers=providers,
-        intake_provider="gemini",
+        intake_provider=("openai-intake" if "openai-intake" in providers else "gemini"),
         final_provider="openai-luna",
         fallback_provider="openai-terra",
         timeout_seconds=bounded_timeout,

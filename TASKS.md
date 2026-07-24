@@ -23,10 +23,10 @@ backend pytest reports
 - [x] Confirm DuckDNS resolves to VPS
 - [x] Configure HTTPS for `sec-agrisense.duckdns.org`
 - [x] Test OpenAI key with minimal Responses and strict structured-output calls
-- [x] Verify the exact vague-intake prompt live with `gpt-5.6-sol`; it
-  extracted only explicitly stated location, farm size, budget, and season
-- [x] Restrict the active Tier 0 language runtime to OpenAI Responses API
-  `gpt-5.6-sol`; NVIDIA and Gemini are not active fallbacks
+- [x] Verify vague-input extraction with OpenAI `gpt-5-mini`; it preserves
+  explicitly stated fields and leaves an unstated farm size null
+- [x] Route final explanations to `gpt-5.6-luna` and use `gpt-5.6-terra`
+  only after timeout, rate limit, or invalid structured output
 - [ ] Create OpenAI project spend alert/cap
 
 ## Phase 1 — Scaffold and shared contracts
