@@ -1,6 +1,7 @@
 # File Inventory
 
-This inventory lists the intentional, non-ignored Phase 1 repository files.
+This inventory lists the intentional, non-ignored repository files through the
+Phase 3 RAG/memory foundation.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -46,7 +47,17 @@ through `.gitignore`.
 - `apps/api/agrisense_api/db/base.py`
 - `apps/api/agrisense_api/db/session.py`
 - `apps/api/agrisense_api/db/models/__init__.py`
+- `apps/api/agrisense_api/db/models/crop_data.py`
 - `apps/api/agrisense_api/db/models/entities.py`
+- `apps/api/agrisense_api/memory/__init__.py`
+- `apps/api/agrisense_api/memory/repository.py`
+- `apps/api/agrisense_api/rag/__init__.py`
+- `apps/api/agrisense_api/rag/cli.py`
+- `apps/api/agrisense_api/rag/embeddings.py`
+- `apps/api/agrisense_api/rag/handoff.py`
+- `apps/api/agrisense_api/rag/ingestion.py`
+- `apps/api/agrisense_api/rag/retrieval.py`
+- `apps/api/agrisense_api/rag/schemas.py`
 - `apps/api/agrisense_api/schemas/__init__.py`
 - `apps/api/agrisense_api/schemas/agent.py`
 - `apps/api/agrisense_api/schemas/common.py`
@@ -63,6 +74,7 @@ through `.gitignore`.
 - `apps/api/alembic/env.py`
 - `apps/api/alembic/script.py.mako`
 - `apps/api/alembic/versions/20260724_0001_initial_foundation.py`
+- `apps/api/alembic/versions/20260724_0002_phase3_rag_crop_memory.py`
 
 ## Backend tests
 
@@ -78,7 +90,11 @@ through `.gitignore`.
 - `apps/api/tests/test_health.py`
 - `apps/api/tests/test_intake.py`
 - `apps/api/tests/test_intent_routing.py`
+- `apps/api/tests/test_memory_repository.py`
+- `apps/api/tests/test_phase3_handoff.py`
+- `apps/api/tests/test_rag_retrieval.py`
 - `apps/api/tests/test_real_database_readiness.py`
+- `apps/api/tests/test_real_memory_repository.py`
 
 ## Next.js application
 
@@ -104,6 +120,25 @@ through `.gitignore`.
 - `data/rag/curated/.gitkeep`
 - `data/rag/raw/.gitkeep`
 - `data/rag/source-manifest.example.json`
+- `data/phase2_crop_handoff/README.md`
+- `data/phase2_crop_handoff/PHASE3_RAG_NEON_IMPLEMENTATION_HANDOFF.md`
+- `data/phase2_crop_handoff/data/crops/README.md`
+- `data/phase2_crop_handoff/data/crops/AgriSense_Crop_Data_Handoff.xlsx`
+- `data/phase2_crop_handoff/data/crops/crop_calendar.csv`
+- `data/phase2_crop_handoff/data/crops/crop_costs.csv`
+- `data/phase2_crop_handoff/data/crops/crop_master.csv`
+- `data/phase2_crop_handoff/data/crops/crop_requirements.csv`
+- `data/phase2_crop_handoff/data/crops/expected_yields.csv`
+- `data/phase2_crop_handoff/data/crops/fertilizer_schedule.csv`
+- `data/phase2_crop_handoff/data/crops/financial_projections.csv`
+- `data/phase2_crop_handoff/data/crops/irrigation_schedule.csv`
+- `data/phase2_crop_handoff/data/crops/market_price_assumptions.csv`
+- `data/phase2_crop_handoff/data/crops/normalized_crop_data.json`
+- `data/phase2_crop_handoff/data/crops/rag_ready_chunks.csv`
+- `data/phase2_crop_handoff/data/crops/rag_ready_chunks.jsonl`
+- `data/phase2_crop_handoff/data/crops/source_manifest.csv`
+- `data/phase2_crop_handoff/data/crops/validation_issues.csv`
+- `data/phase2_crop_handoff/data/crops/validation_report.md`
 - `deployment/README.md`
 - `deployment/nginx/README.md`
 - `deployment/scripts/README.md`

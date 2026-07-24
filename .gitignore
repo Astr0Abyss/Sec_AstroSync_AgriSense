@@ -14,6 +14,7 @@ env.txt
 *token*
 *password*
 *credential*
+bdapps info.txt
 *certificate*.txt
 db onfig.txt
 weather api*.txt

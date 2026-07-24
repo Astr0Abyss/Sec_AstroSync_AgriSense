@@ -2,18 +2,16 @@
 
 Status legend: `[ ]` not started, `[-]` in progress, `[x]` complete, `[!]` blocked.
 
-Phase 1 foundation was locally verified on 24 July 2026. The proposed
-migration contains the original 18-table Phase 1 schema. A read-only
-`alembic current` check against the approved Neon development direct endpoint
-confirmed the database remains at the base revision, so the migration has not
-been applied.
+Phase 1 is complete. On 24 July 2026 the approved Neon development database
+was migrated through `20260724_0002` for the Phase 3 RAG/memory foundation.
+Production was not accessed or changed.
 
 ## Phase 0 — Confirm foundations
 
 - [ ] Confirm repo opens on all three laptops
 - [ ] Confirm branch ownership
 - [x] Confirm `.env.local` is ignored
-- [ ] Confirm Neon development pooled/direct URLs work
+- [x] Confirm Neon development pooled/direct URLs work
 - [ ] Confirm DuckDNS resolves to VPS
 - [ ] Configure HTTPS for `sec-agrisense.duckdns.org`
 - [ ] Test OpenAI key with a minimal Responses API call
@@ -50,17 +48,19 @@ been applied.
 - [x] Frontend type check passes
 - [x] Frontend production build passes
 - [x] Next.js production server starts and serves the foundation page
-- [x] Alembic history reports `20260724_0001` as the single head
-- [x] Confirm the Neon development branch is at base with read-only `alembic current`
-- [ ] Run the optional readiness test against the configured Neon development branch
+- [x] Phase 1 audit recorded `20260724_0001` as the then-single Alembic head
+- [x] Confirm the Neon development branch was at base before its first approved migration
+- [x] Run the optional readiness test against the configured Neon development branch
 
 ## Phase 2 — Database, checkpointing, and memory
 
 - [ ] Add LangGraph Postgres checkpointer setup
 - [ ] Use `conversation_id` as graph `thread_id`
 - [ ] Implement repositories for users/farms/farm_profiles
-- [ ] Implement repositories for conversations/messages/summaries
-- [ ] Implement long-term memory fact/history persistence
+- [-] Implement repositories for conversations/messages/summaries
+- [-] Implement long-term memory fact/history persistence
+- [x] Add typed conversation-summary and confirmed-fact repository foundations
+- [x] Verify PostgreSQL memory isolation by user and farm on Neon development
 - [x] Implement agent run/step trace repository and skeleton workflow capture
 - [ ] Implement weather snapshot persistence
 - [ ] Implement crop recommendation persistence
@@ -68,20 +68,22 @@ been applied.
 - [ ] Implement financial projection persistence
 - [ ] Add demo farmer seed
 - [ ] Add short-term resume test
-- [ ] Add long-term memory retrieval test
+- [x] Add long-term memory retrieval/isolation tests
 
 ## Phase 3 — RAG foundation
 
-- [ ] Finalize six supported crops
-- [ ] Build source manifest
-- [ ] Collect focused official/public documents
+- [x] Finalize seven supported crops
+- [x] Import the validated 27-entry source manifest
+- [x] Accept the validated redistribution-safe Phase 2 handoff
 - [ ] Implement PDF/text extraction
 - [ ] Implement cleanup and section-aware chunking
-- [ ] Add metadata validation
-- [ ] Generate OpenAI embeddings at 1536 dimensions
-- [ ] Insert documents and chunks through direct DB connection
-- [ ] Implement vector + metadata retrieval
-- [ ] Preserve citations and page/section
+- [x] Add metadata, source-resolution, duplicate, and null validation
+- [x] Generate OpenAI `text-embedding-3-large` embeddings at 1536 dimensions
+- [x] Insert 149 core structured rows, 16 documents, and 42 chunks into Neon development
+- [x] Prove idempotency: second ingestion creates/updates zero records and embeddings
+- [x] Implement typed vector retrieval with crop, topic, status, and top-k filters
+- [x] Preserve source, year, unit, validation, location, and citation metadata
+- [x] Verify filtered pgvector retrieval with a real development smoke test
 - [ ] Add 20-query retrieval evaluation set
 - [ ] Add unsupported-answer/low-confidence behavior
 

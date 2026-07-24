@@ -5,6 +5,19 @@ LangGraph's checkpointer owns its own tables and is intentionally not modeled
 here.
 """
 
+from agrisense_api.db.models.crop_data import (
+    CropCalendarEntry,
+    CropCost,
+    CropFinancialBaseline,
+    CropMaster,
+    CropRequirement,
+    CropSource,
+    CropValidationIssue,
+    ExpectedYield,
+    FertilizerScheduleEntry,
+    IrrigationScheduleEntry,
+    MarketPriceAssumption,
+)
 from agrisense_api.db.models.entities import (
     AgentRun,
     AgentStep,
@@ -32,9 +45,20 @@ __all__ = [
     "Conversation",
     "ConversationSummary",
     "CropRecommendation",
+    "CropCalendarEntry",
+    "CropCost",
+    "CropFinancialBaseline",
+    "CropMaster",
+    "CropRequirement",
+    "CropSource",
+    "CropValidationIssue",
+    "ExpectedYield",
     "Farm",
     "FarmProfile",
     "FinancialProjection",
+    "FertilizerScheduleEntry",
+    "IrrigationScheduleEntry",
+    "MarketPriceAssumption",
     "MemoryFact",
     "Message",
     "PaymentTransaction",

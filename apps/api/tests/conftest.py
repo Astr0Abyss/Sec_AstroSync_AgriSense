@@ -1,3 +1,5 @@
+import asyncio
+import sys
 from collections.abc import AsyncIterator
 
 import pytest
@@ -5,6 +7,9 @@ from httpx import ASGITransport, AsyncClient
 
 from agrisense_api.core.config import Settings
 from agrisense_api.main import create_app
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 @pytest.fixture

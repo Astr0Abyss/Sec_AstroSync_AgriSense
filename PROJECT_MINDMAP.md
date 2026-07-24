@@ -1,8 +1,9 @@
 # AgriSense AI Project Mind Map
 
 This map describes the repository as it exists on 24 July 2026. It separates
-verified Phase 1 code from later design intent so planned features are never
-reported as implemented.
+verified foundations from later design intent so planned features are never
+reported as implemented. Phase 3 RAG and relational memory foundations are
+verified against the approved Neon development database.
 
 ## Status legend
 
@@ -21,15 +22,15 @@ flowchart LR
     WEB -->|"GET /health and /ready"| API["FastAPI foundation<br/>COMPLETE"]
     API -->|"progress SSE"| SSE["Safe workflow progress<br/>FOUNDATION"]
     SSE -.-> WEB
-    API --> DB["Async SQLAlchemy + Neon boundary<br/>FOUNDATION"]
-    DB --> MIG["Alembic 18-table proposal<br/>COMPLETE / unapplied"]
+    API --> DB["Async SQLAlchemy + Neon development<br/>FOUNDATION"]
+    DB --> MIG["Alembic revisions 0001 + 0002<br/>COMPLETE / development applied"]
 
     API --> ROUTER["Deterministic-first intent router<br/>FOUNDATION"]
     ROUTER --> GRAPH["Controlled LangGraph workflow<br/>FOUNDATION"]
     GRAPH --> NODES["Intake + mock tool nodes<br/>FOUNDATION"]
     NODES --> REGISTRY["Typed mock tool registry<br/>FOUNDATION"]
-    GRAPH -.-> MEMORY["Checkpoint + farmer memory<br/>FOUNDATION"]
-    REGISTRY -.-> RAG["Agricultural RAG<br/>FOUNDATION"]
+    GRAPH -.-> MEMORY["Farmer summaries/facts repository<br/>FOUNDATION"]
+    REGISTRY --> RAG["Seven-crop pgvector RAG<br/>COMPLETE"]
     REGISTRY -.-> GEO["Nominatim location tool<br/>PLANNED"]
     REGISTRY -.-> WEATHER["Open-Meteo weather tool<br/>PLANNED"]
     REGISTRY -.-> CROP["Deterministic crop ranking<br/>PLANNED"]
@@ -43,8 +44,9 @@ flowchart LR
 ```
 
 Solid arrows are implemented calls or bounded foundations. Dotted arrows show
-planned or deferred integrations. The backend intake/trace skeleton does not
-call model providers, real weather/location services, RAG, bdapps, or
+planned or deferred integrations. The standalone RAG service calls OpenAI
+embeddings and Neon development. The backend intake/trace skeleton is not yet
+wired to RAG and does not call real weather/location services, bdapps, or
 production infrastructure.
 
 ## Main folders and purposes
@@ -55,6 +57,7 @@ production infrastructure.
 | `apps/web/` | **COMPLETE** | Next.js TypeScript App Router foundation with responsive status and placeholder views. |
 | `packages/shared/` | **COMPLETE** | Small stable TypeScript health, readiness, error, agent-status, and trace-status contracts. |
 | `data/rag/` | **FOUNDATION** | RAG source manifest and ignored raw/curated data boundaries; no ingestion pipeline or corpus is implemented. |
+| `data/phase2_crop_handoff/` | **COMPLETE** | Approved seven-crop relational tables, 42 citation-ready RAG chunks, validation artifacts, and redistribution-safe metadata. Restricted source originals are not committed. |
 | `docs/` | **COMPLETE** | Architecture, Tier 0 acceptance, API, RAG, tools, finance, UX, testing, deployment, security, and backlog specifications. |
 | `.github/workflows/` | **COMPLETE** | Phase 1 backend and frontend CI checks. |
 | `scripts/` | **COMPLETE** | Local combined verification entry point. |
@@ -68,10 +71,10 @@ production infrastructure.
 |---|---|---|---|
 | FastAPI | **COMPLETE** | `apps/api/agrisense_api/main.py`, `api/router.py`, `api/routes/health.py`, `core/` | App factory, lifespan, `/health`, safe `/ready`, CORS, request IDs, structured logging, and standard errors. |
 | Next.js | **COMPLETE** | `apps/web/app/layout.tsx`, `page.tsx`, `globals.css` | Responsive App Router page with loading, available, unavailable, health, readiness, and placeholder navigation states. |
-| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `alembic/env.py`, `alembic/versions/20260724_0001_initial_foundation.py` | Async runtime connection and reviewed 18-table migration proposal. The Neon development database is still at base; no migration is applied. |
+| Database / Alembic | **COMPLETE** | `db/base.py`, `db/session.py`, `db/models/entities.py`, `db/models/crop_data.py`, `alembic/env.py`, and revisions `20260724_0001` / `20260724_0002` | Async runtime connection plus reviewed Phase 1 and Phase 3 revisions. Neon development is at `20260724_0002`; no HNSW index exists and production is unchanged. |
 | Shared API contracts | **COMPLETE** | `schemas/common.py`, `packages/shared/src/index.ts`, `docs/09_API_CONTRACT.md` | Stable Phase 1 health/readiness/error contracts; later application routes remain specifications. |
-| Memory | **FOUNDATION** | `db/models/entities.py`, initial migration, `docs/03_LANGGRAPH_AGENT_DESIGN.md`, `docs/04_DATABASE_RAG_MEMORY.md` | Conversation, summary, profile, and memory-fact tables exist in the proposal. Repositories and LangGraph checkpointing are not implemented. |
-| RAG | **FOUNDATION** | `data/rag/`, `rag_documents` and `rag_chunks` models/migration, `docs/05_RAG_PIPELINE_AND_DATA.md` | `vector(1536)` storage and source-data boundaries exist. Extraction, embeddings, ingestion, retrieval, citations, and evaluation are planned. |
+| Memory | **FOUNDATION** | `memory/repository.py`, `db/models/entities.py`, `tests/test_memory_repository.py`, `tests/test_real_memory_repository.py` | Typed PostgreSQL repositories for versioned summaries and confirmed facts are implemented and isolation-tested by user and farm. User/farm/message repositories and LangGraph checkpointing remain planned. |
+| RAG | **COMPLETE** | `rag/`, `db/models/crop_data.py`, `data/phase2_crop_handoff/`, Phase 3 migration and tests | Idempotent ingestion, content hashes, real `text-embedding-3-large` vectors at 1536 dimensions, exact cosine retrieval, filters, and citations are verified on Neon development. Low-confidence behavior and the 20-query evaluation set remain planned. |
 | Weather / location | **FOUNDATION** | `weather_snapshots` model/migration, `docs/07_TOOL_SPECIFICATIONS.md`, `references/WEATHER_SOIL_API_REFERENCE.md` | Weather persistence is proposed. Nominatim geocoding, caching/rate limiting, and Open-Meteo calls are planned. |
 | Crop ranking | **FOUNDATION** | `crop_recommendations` model/migration, `docs/07_TOOL_SPECIFICATIONS.md` | Output persistence exists in the proposed schema; the deterministic scorer and source-backed crop profiles are planned. |
 | Finance | **FOUNDATION** | `financial_projections` model/migration, `docs/08_FINANCIAL_ENGINE_SPEC.md` | Projection persistence and formula specification exist; deterministic Decimal calculations are planned. |
@@ -90,15 +93,16 @@ must not be assumed to exist until added to this map and `FILE_INVENTORY.md`.
 
 ## Database map
 
-All Phase 1 application tables are declared in
-`apps/api/agrisense_api/db/models/entities.py` and created by the proposed,
-unapplied `20260724_0001` migration.
+Phase 1 application tables are declared in `db/models/entities.py`. Phase 3
+structured crop tables are declared in `db/models/crop_data.py`. Neon
+development has both `20260724_0001` and `20260724_0002` applied.
 
 | Responsibility | Tables | Status |
 |---|---|---|
 | Identity and farm | `users`, `farms`, `farm_profiles` | **FOUNDATION** |
 | Conversation and memory | `conversations`, `messages`, `conversation_summaries`, `memory_facts` | **FOUNDATION** |
-| RAG | `rag_documents`, `rag_chunks` with `vector(1536)` | **FOUNDATION** |
+| RAG | `rag_documents`, `rag_chunks` with `vector(1536)` | **COMPLETE** in Neon development |
+| Structured crop source of truth | `crop_sources`, `crop_master`, `crop_requirements`, `crop_calendar`, `fertilizer_schedule`, `irrigation_schedule`, `crop_costs`, `expected_yields`, `market_price_assumptions`, `crop_financial_baselines`, `crop_validation_issues` | **COMPLETE** in Neon development |
 | Agent trace | `agent_runs`, `agent_steps` | **FOUNDATION** |
 | Safety boundary | `pending_confirmations` | **FOUNDATION** |
 | External observations | `weather_snapshots` | **FOUNDATION** |
@@ -109,8 +113,9 @@ unapplied `20260724_0001` migration.
 
 `DATABASE_URL` is the pooled async application connection.
 `DATABASE_URL_DIRECT` is restricted to reviewed migrations, checkpointer
-setup, ingestion, and indexes. The migration handles `pgcrypto` and `vector`,
-contains no HNSW index, and has explicit table downgrades.
+setup, and indexes. Runtime ingestion/retrieval uses `DATABASE_URL`. The
+migrations handle `pgcrypto` and `vector`, contain no HNSW index, and have
+explicit downgrades.
 
 ## API map
 
@@ -137,8 +142,8 @@ contains no HNSW index, and has explicit table downgrades.
 |---|---|
 | Next.js application on Vercel | Next.js **COMPLETE**; Vercel deployment **PLANNED** |
 | FastAPI application on the VPS | FastAPI **COMPLETE**; VPS deployment **PLANNED** |
-| Neon PostgreSQL with `pgvector` | Database and vector schema **FOUNDATION** |
-| Postgres-backed LangGraph checkpoints and memory | Relational memory schema **FOUNDATION**; checkpointer **PLANNED** |
+| Neon PostgreSQL with `pgvector` | Phase 3 schema, data, embeddings, and filtered retrieval **COMPLETE** in development |
+| Postgres-backed LangGraph checkpoints and memory | Summary/fact repository **FOUNDATION** and isolation-tested; checkpointer **PLANNED** |
 | Deterministic weather, crop ranking, finance, and calendar tools | Tool contracts/schema boundaries **FOUNDATION**; implementations **PLANNED** |
 | Controlled LangGraph workflow | Intake/trace skeleton **FOUNDATION**; full Tier 0 workflow **PLANNED**; autonomous multi-agent swarm **DEFERRED** |
 | Judge-visible trace through DB, API, and UI | DB capture and backend APIs **FOUNDATION**; development DB verification and UI integration **PLANNED** |
@@ -169,8 +174,8 @@ Run commands independently and keep external/live checks opt-in. Never use
 | Models or Alembic | Backend baseline; review model/migration parity and downgrade order; `alembic history`; `alembic heads`; read-only `alembic current` against development when approved. Applying a migration requires separate approval. |
 | Next.js UI or styles | `pnpm --filter web lint`; `pnpm --filter web typecheck`; `pnpm --filter web build`; responsive/loading/unavailable visual check when UI behavior changes. |
 | Shared contracts | Backend schema tests plus frontend lint, type-check, and build; confirm FastAPI/OpenAPI remains canonical for complex contracts. |
-| Memory | Repository unit tests, confirmed-fact overwrite protection, conversation summary tests, LangGraph checkpoint resume, and cross-conversation long-term memory integration test. |
-| RAG | Extraction/chunk/metadata unit tests, deterministic fixtures, pgvector insertion/cosine retrieval integration test, citation preservation, low-confidence refusal, and the 20-query retrieval evaluation set. |
+| Memory | Repository unit tests, user/farm isolation tests, confirmed-fact overwrite protection, summary versioning, opt-in Neon integration test, and—once implemented—LangGraph checkpoint resume. |
+| RAG | Handoff count/null/source validation, fake 1536-dimensional embeddings in automated tests, idempotent second ingestion, pgvector cosine retrieval integration, filter/citation preservation, and—once implemented—low-confidence refusal plus the 20-query evaluation set. |
 | Weather | Deterministic provider fixtures, timeout/retry/error classification, raw value/unit preservation, attribution, snapshot persistence, and an opt-in Open-Meteo live smoke test. |
 | Location/geocoding | Cache tests, one-request-per-second enforcement, identifying User-Agent, normalization, error handling, attribution, and an opt-in Nominatim smoke test. |
 | Crop ranking | Season, soil, water, budget, weather-risk, source linkage, score-component, top-three, and deterministic-ordering unit tests. |

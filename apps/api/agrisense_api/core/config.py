@@ -43,7 +43,11 @@ class Settings(BaseSettings):
     readiness_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
 
     openai_api_key: SecretStr | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
     openai_primary_model: str = "gpt-5.6-sol"
+    openai_embedding_model: str = "text-embedding-3-large"
+    openai_embedding_dimensions: int = Field(default=1536, ge=1, le=3072)
+    rag_ingestion_batch_size: int = Field(default=42, ge=1, le=2048)
     nvidia_api_key: SecretStr | None = None
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_model: str = "z-ai/glm-5.2"
@@ -79,6 +83,8 @@ class Settings(BaseSettings):
         origins = self.allowed_cors_origins
         if self.cors_allow_credentials and "*" in origins:
             raise ValueError("Wildcard CORS is unsafe when credentials are enabled")
+        if self.openai_embedding_dimensions != 1536:
+            raise ValueError("OPENAI_EMBEDDING_DIMENSIONS must remain 1536")
         return self
 
     @property

@@ -114,16 +114,41 @@ Do not add HNSW until retrieval works correctly on the small corpus. Exact cosin
 ## Connection use
 
 - `DATABASE_URL`: runtime pooled connection
-- `DATABASE_URL_DIRECT`: Alembic migrations, checkpointer setup if required, ingestion, indexes
+- `DATABASE_URL_DIRECT`: Alembic migrations, checkpointer setup if required, indexes
 - Never log either value.
+
+Phase 3 ingestion and retrieval are runtime services and therefore use
+`DATABASE_URL`. Alembic alone used `DATABASE_URL_DIRECT` for revision
+`20260724_0002`.
+
+## Phase 3 implemented development state
+
+The reviewed `20260724_0002` revision is applied to Neon development only. It
+adds the relational source-of-truth tables for the validated seven-crop
+handoff and extends RAG chunk metadata for idempotency and filtering.
+
+- 149 core structured crop records are stored relationally.
+- 27 source records and 12 validation-issue records are preserved.
+- 16 RAG documents own 42 unique chunks.
+- All 42 chunks have `text-embedding-3-large` vectors with 1536 dimensions.
+- Exact cosine retrieval supports `crop_id`, `topic`, status, and `top_k`.
+- Content hashes and natural IDs make repeat ingestion idempotent.
+- Empty numeric/source fields remain null.
+- No HNSW index has been added.
+
+Structured crop records are the only numeric source for later deterministic
+finance and ranking code. RAG chunk text is explanation/citation evidence only.
 
 ## Migration process
 
 1. Codex generates SQLAlchemy models and Alembic migration.
 2. Human reviews schema and destructive statements.
-3. Apply to Neon development branch.
+3. Apply to Neon development branch after `alembic current`.
 4. Run integration tests.
 5. Apply identical reviewed migration to production only before deployment.
+
+Steps 1–4 are complete for `20260724_0002` in development. Step 5 remains
+unperformed and requires separate approval.
 
 ## Memory retrieval behavior
 
@@ -142,3 +167,8 @@ Do not add HNSW until retrieval works correctly on the small corpus. Exact cosin
 3. Upsert only explicitly confirmed facts.
 4. Periodically summarize older conversation history.
 5. Never let an unconfirmed model inference overwrite a confirmed fact.
+
+Phase 3 implements typed repositories for versioned conversation summaries
+and confirmed facts scoped by both `user_id` and `farm_id`. Unit and Neon
+development integration tests verify isolation. LangGraph checkpointing and
+turn-level wiring remain planned.

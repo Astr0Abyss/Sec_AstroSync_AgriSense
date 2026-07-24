@@ -268,7 +268,7 @@ class RagDocument(Base):
     source_id: Mapped[str] = mapped_column(sa.String(160), nullable=False)
     title: Mapped[str] = mapped_column(sa.Text, nullable=False)
     organization: Mapped[str] = mapped_column(sa.String(160), nullable=False)
-    source_url: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    source_url: Mapped[str | None] = mapped_column(sa.Text)
     publication_year: Mapped[int | None] = mapped_column(sa.SmallInteger)
     language: Mapped[str] = mapped_column(sa.String(16), nullable=False)
     license_note: Mapped[str | None] = mapped_column(sa.Text)
@@ -289,6 +289,12 @@ class RagChunk(Base):
     __tablename__ = "rag_chunks"
     __table_args__ = (
         sa.UniqueConstraint("document_id", "chunk_index", name="uq_rag_chunks_document_index"),
+        sa.UniqueConstraint("external_chunk_id", name="uq_rag_chunks_external_chunk_id"),
+        sa.UniqueConstraint("content_sha256", name="uq_rag_chunks_content_sha256"),
+        sa.CheckConstraint(
+            "embedding_dimensions IS NULL OR embedding_dimensions = 1536",
+            name="embedding_dimensions_1536",
+        ),
         sa.CheckConstraint("chunk_index >= 0", name="index_nonnegative"),
         sa.CheckConstraint(
             "token_count IS NULL OR token_count > 0",
@@ -300,13 +306,17 @@ class RagChunk(Base):
         ),
         sa.Index("ix_rag_chunks_document_id", "document_id"),
         sa.Index("ix_rag_chunks_crop", "crop"),
+        sa.Index("ix_rag_chunks_crop_id", "crop_id"),
         sa.Index("ix_rag_chunks_topic", "topic"),
         sa.Index("ix_rag_chunks_season", "season"),
         sa.Index("ix_rag_chunks_soil_type", "soil_type"),
         sa.Index("ix_rag_chunks_language", "language"),
+        sa.Index("ix_rag_chunks_data_status", "data_status"),
+        sa.Index("ix_rag_chunks_validation_status", "validation_status"),
     )
 
     id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True, server_default=NEW_UUID)
+    external_chunk_id: Mapped[str | None] = mapped_column(sa.String(160))
     document_id: Mapped[UUID] = mapped_column(
         UUID_TYPE,
         sa.ForeignKey("rag_documents.id", ondelete="CASCADE"),
@@ -318,16 +328,21 @@ class RagChunk(Base):
     page_number: Mapped[int | None] = mapped_column(sa.Integer)
     section_title: Mapped[str | None] = mapped_column(sa.Text)
     crop: Mapped[str | None] = mapped_column(sa.String(100))
+    crop_id: Mapped[str | None] = mapped_column(sa.String(100))
     topic: Mapped[str | None] = mapped_column(sa.String(100))
     season: Mapped[str | None] = mapped_column(sa.String(100))
     soil_type: Mapped[str | None] = mapped_column(sa.String(100))
     language: Mapped[str] = mapped_column(sa.String(16), nullable=False)
+    data_status: Mapped[str | None] = mapped_column(sa.String(64))
+    validation_status: Mapped[str | None] = mapped_column(sa.String(64))
     unit_system: Mapped[str | None] = mapped_column(sa.String(64))
     chunk_metadata: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=EMPTY_OBJECT
     )
     content_sha256: Mapped[str] = mapped_column(sa.String(64), nullable=False)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(1536))
+    embedding_model: Mapped[str | None] = mapped_column(sa.String(128))
+    embedding_dimensions: Mapped[int | None] = mapped_column(sa.SmallInteger)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False, server_default=NOW)
 
 
