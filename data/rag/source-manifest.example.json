@@ -1,0 +1,83 @@
+[
+  {
+    "id": "barc-frg-2024",
+    "title": "Fertilizer Recommendation Guide 2024",
+    "organization": "Bangladesh Agricultural Research Council",
+    "source_url": "REPLACE_WITH_OFFICIAL_URL",
+    "publication_year": 2024,
+    "languages": [
+      "en",
+      "bn"
+    ],
+    "topics": [
+      "fertilizer",
+      "soil",
+      "crop nutrition"
+    ],
+    "supported_crops": [
+      "boro-rice",
+      "aman-rice",
+      "maize",
+      "mustard",
+      "potato",
+      "tomato"
+    ],
+    "local_path": "data/rag/raw/barc-frg-2024.pdf",
+    "license_note": "Verify redistribution before committing raw file",
+    "status": "to-download"
+  },
+  {
+    "id": "bari-agricultural-technology-handbook",
+    "title": "Agricultural Technology Handbook",
+    "organization": "Bangladesh Agricultural Research Institute",
+    "source_url": "REPLACE_WITH_OFFICIAL_URL",
+    "publication_year": null,
+    "languages": [
+      "bn",
+      "en"
+    ],
+    "topics": [
+      "crop cultivation",
+      "crop calendar",
+      "irrigation",
+      "pest checkpoints",
+      "harvest"
+    ],
+    "supported_crops": [
+      "maize",
+      "mustard",
+      "potato",
+      "tomato"
+    ],
+    "local_path": "data/rag/raw/bari-agricultural-technology-handbook.pdf",
+    "license_note": "Verify redistribution before committing raw file",
+    "status": "to-download"
+  },
+  {
+    "id": "dae-production-guides",
+    "title": "Crop Production Technology Guides",
+    "organization": "Department of Agricultural Extension",
+    "source_url": "REPLACE_WITH_OFFICIAL_URL",
+    "publication_year": null,
+    "languages": [
+      "bn"
+    ],
+    "topics": [
+      "production technology",
+      "sowing",
+      "management",
+      "harvest"
+    ],
+    "supported_crops": [
+      "boro-rice",
+      "aman-rice",
+      "maize",
+      "mustard",
+      "potato",
+      "tomato"
+    ],
+    "local_path": "data/rag/raw/dae-production-guides/",
+    "license_note": "Verify redistribution before committing raw files",
+    "status": "to-download"
+  }
+]

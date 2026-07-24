@@ -1,0 +1,19 @@
+{
+  "name": "agrisense-ai",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @agrisense/web dev",
+    "lint": "pnpm --filter @agrisense/web lint",
+    "typecheck": "pnpm --filter @agrisense/web typecheck",
+    "build": "pnpm --filter @agrisense/web build",
+    "web:dev": "pnpm --filter @agrisense/web dev",
+    "web:lint": "pnpm --filter @agrisense/web lint",
+    "web:typecheck": "pnpm --filter @agrisense/web typecheck",
+    "web:build": "pnpm --filter @agrisense/web build"
+  }
+}

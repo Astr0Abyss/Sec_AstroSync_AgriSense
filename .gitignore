@@ -1,0 +1,61 @@
+# Secrets
+.env
+.env.*
+!.env.example
+credentials.json
+service-credentials.json
+id_rsa*
+id_ed25519*
+*.pem
+*.key
+*.p12
+*.pfx
+env.txt
+*token*
+*password*
+*credential*
+*certificate*.txt
+db onfig.txt
+weather api*.txt
+IUT_Agent_VPS_Server_Configuration*.md
+Agentic_AI_Hackathon_Final_Question*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+pytest-cache-files-*/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+htmlcov/
+.coverage
+
+# Node / Next
+node_modules/
+.pnpm-store/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+pnpm-debug.log*
+
+# Local RAG source files
+# Keep manifest and curated metadata, but verify licenses before committing PDFs.
+data/rag/raw/*
+!data/rag/raw/.gitkeep
+
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/settings.json
+.idea/
+.agents/
+.codex/
+
+# Logs
+*.log
+logs/

@@ -1,0 +1,52 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from agrisense_api.api.router import api_router
+from agrisense_api.api.routes.health import router as health_router
+from agrisense_api.core.config import Settings, get_settings
+from agrisense_api.core.errors import register_error_handlers
+from agrisense_api.core.logging import configure_logging
+from agrisense_api.core.middleware import RequestIDMiddleware
+from agrisense_api.db.session import DatabaseManager
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    application_settings = settings or get_settings()
+    configure_logging(application_settings.log_level)
+    database = DatabaseManager(application_settings)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        await database.dispose()
+
+    application = FastAPI(
+        title=application_settings.app_name,
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    application.state.settings = application_settings
+    application.state.database = database
+
+    register_error_handlers(application)
+    application.include_router(health_router)
+    application.include_router(api_router, prefix=application_settings.api_v1_prefix)
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(application_settings.allowed_cors_origins),
+        allow_credentials=application_settings.cors_allow_credentials,
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+        allow_headers=["Accept", "Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
+    application.add_middleware(RequestIDMiddleware)
+    return application
+
+
+app = create_app()
