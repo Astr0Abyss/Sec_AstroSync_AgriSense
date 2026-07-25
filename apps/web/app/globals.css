@@ -2653,3 +2653,227 @@ h3 {
     animation: none;
   }
 }
+
+.advanced-lab {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.advanced-lab__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.advanced-result {
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 1rem;
+  padding-top: 1.5rem;
+}
+
+.advanced-result article {
+  border-left: 3px solid var(--accent);
+  padding-left: 1rem;
+}
+
+.advanced-result pre {
+  max-height: 26rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.post-plan-chat {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.post-plan-chat__messages {
+  display: grid;
+  gap: 0.75rem;
+  max-height: 30rem;
+  overflow-y: auto;
+}
+
+.post-plan-chat__messages .message p {
+  white-space: pre-line;
+}
+
+.post-plan-chat__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.scenario-controls {
+  border: 1px solid var(--line);
+  border-radius: 0.8rem;
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 0;
+  padding: 1rem;
+}
+
+.scenario-controls legend {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 0 0.35rem;
+  text-transform: uppercase;
+}
+
+.scenario-controls label {
+  color: var(--muted);
+  display: grid;
+  font-size: 0.82rem;
+  gap: 0.35rem;
+}
+
+.scenario-controls input {
+  min-width: 0;
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .scenario-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.saved-plans {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+.saved-plans__grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+}
+
+.saved-plans__grid article {
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  display: grid;
+  gap: 0.85rem;
+  padding: 1.15rem;
+}
+
+.saved-plans__grid h3,
+.saved-plans__grid p,
+.saved-plans__grid dl {
+  margin: 0;
+}
+
+.saved-plans__grid dl {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.saved-plans__grid dl > div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.saved-plans__grid dt {
+  color: var(--muted);
+}
+
+.saved-plans__grid dd {
+  font-weight: 700;
+  margin: 0;
+}
+
+.saved-plans__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.disease-chat {
+  display: grid;
+  gap: 1rem;
+}
+
+.disease-chat__conversation {
+  display: grid;
+  gap: 1rem;
+}
+
+.disease-chat__preview {
+  background: #17211b;
+  border-radius: 1rem;
+  max-height: 28rem;
+  overflow: hidden;
+}
+
+.disease-chat__preview img {
+  display: block;
+  height: min(28rem, 60vh);
+  object-fit: contain;
+  width: 100%;
+}
+
+.disease-chat__controls {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+
+.disease-chat__controls label {
+  cursor: pointer;
+}
+
+.disease-chat__controls input[type="file"] {
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  position: absolute;
+  width: 1px;
+}
+
+.disease-chat__privacy,
+.disease-result__safety {
+  color: var(--muted);
+  font-size: 0.88rem;
+  margin: 0;
+}
+
+.disease-result {
+  max-width: 52rem;
+  white-space: normal;
+}
+
+.disease-result dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.disease-result dl > div {
+  border-left: 2px solid var(--accent);
+  padding-left: 0.65rem;
+}
+
+.disease-result dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
+.disease-result dd {
+  font-weight: 700;
+  margin: 0.15rem 0 0;
+  text-transform: capitalize;
+}
+
+.saved-plan-detail {
+  display: grid;
+  gap: 1.5rem;
+}

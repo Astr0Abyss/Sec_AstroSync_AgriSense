@@ -3,10 +3,20 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  getProfile,
   SEASON_OPTIONS,
   SOIL_TYPES,
   WATER_OPTIONS,
+  type AccountProfile,
 } from "@/lib/account-api";
+import { getAccountToken } from "@/lib/auth-session";
+import {
+  formatBdt as formatDisplayedBdt,
+  formatCalendarDate,
+  formatMonthDay,
+  formatPercent,
+  formatTimingWindow,
+} from "@/lib/display-format";
 
 import {
   type AgentRun,
@@ -31,6 +41,7 @@ import {
   getAgentRun,
   getAgentTrace,
   isAbortError,
+  recalculateFinance,
   selectCrop,
   streamProgress,
   waitForAgentRun,
@@ -40,6 +51,8 @@ import {
   loadTier0Session,
   saveTier0Session,
 } from "@/lib/conversation-session";
+import { VoiceInputButton } from "@/components/chat/voice-input-button";
+import { PostPlanAssistant } from "@/components/chat/post-plan-assistant";
 
 type Message = {
   id: string;
@@ -127,7 +140,7 @@ function formatNumber(value: ApiDecimal | undefined | null): string {
 function formatBdt(value: ApiDecimal | undefined | null): string {
   return value === undefined || value === null
     ? "—"
-    : `BDT ${formatNumber(value)}`;
+    : formatDisplayedBdt(value);
 }
 
 export function progressEventKey(event: ProgressEvent): string {
@@ -282,6 +295,20 @@ function normalizeCollectedIntake(collected: FarmerIntake): FarmerIntake {
   return normalized;
 }
 
+function profileToIntake(profile: AccountProfile): FarmerIntake {
+  return {
+    location: profile.location,
+    farm_size: {
+      value: profile.farm_size_value,
+      unit: profile.farm_size_unit,
+    },
+    soil_type: profile.soil_type,
+    water_availability: profile.water_availability,
+    budget: profile.budget_bdt,
+    target_season: profile.target_season,
+  };
+}
+
 export function IntakeChat() {
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
@@ -297,6 +324,7 @@ export function IntakeChat() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
+  const [profileName, setProfileName] = useState<string | null>(null);
   const [streamState, setStreamState] = useState<StreamState>("idle");
   const activeStream = useRef<AbortController | null>(null);
   const activeTrace = useRef<AbortController | null>(null);
@@ -381,10 +409,36 @@ export function IntakeChat() {
       if (controller.signal.aborted) {
         return;
       }
-      setSessionReady(true);
       if (!stored) {
+        if (getAccountToken()) {
+          try {
+            const profile = await getProfile(controller.signal);
+            if (!controller.signal.aborted) {
+              setIntake(profileToIntake(profile));
+              setProfileName(profile.display_name);
+              setMessages((current) => [
+                ...current,
+                {
+                  id: "saved-profile-loaded",
+                  sender: "advisor",
+                  body: `Welcome back, ${profile.display_name}. Your saved farm details are ready, so you can start with what you want to plan.`,
+                },
+              ]);
+            }
+          } catch (caught) {
+            if (!isAbortError(caught) && !controller.signal.aborted) {
+              setError(
+                "Your account is signed in, but the saved farm profile could not be loaded. You can still provide details in this conversation.",
+              );
+            }
+          }
+        }
+        if (!controller.signal.aborted) {
+          setSessionReady(true);
+        }
         return;
       }
+      setSessionReady(true);
       setConversationId(stored.conversation_id);
       setRunId(stored.run_id);
       setIntake(stored.intake);
@@ -537,6 +591,11 @@ export function IntakeChat() {
       handleRunMessage(currentRun);
       refreshTrace(accepted.run_id);
       return currentRun;
+    } catch (caught) {
+      if (!isAbortError(caught)) {
+        setStreamState("failed");
+      }
+      throw caught;
     } finally {
       if (activeStream.current === controller) {
         activeStream.current = null;
@@ -765,7 +824,6 @@ export function IntakeChat() {
             {conversationId ? (
               <button
                 className="secondary-button"
-                disabled={busy}
                 onClick={startOver}
                 type="button"
               >
@@ -798,6 +856,12 @@ export function IntakeChat() {
                 placeholder="Example: I have some land near Rangpur and want a profitable winter crop."
                 rows={3}
                 value={request}
+              />
+              <VoiceInputButton
+                disabled={busy}
+                onTranscript={(text) =>
+                  setRequest((current) => [current.trim(), text].filter(Boolean).join(" "))
+                }
               />
               <p>
                 Start with whatever you know. You can also fill any details below;
@@ -918,14 +982,24 @@ export function IntakeChat() {
                     ))}
                   </select>
                 ) : (
-                  <textarea
-                    autoFocus
-                    id="farmer-reply"
-                    onChange={(event) => setDraft(event.target.value)}
-                    placeholder={fieldPlaceholders[requestedField]}
-                    rows={2}
-                    value={draft}
-                  />
+                  <>
+                    <textarea
+                      autoFocus
+                      id="farmer-reply"
+                      onChange={(event) => setDraft(event.target.value)}
+                      placeholder={fieldPlaceholders[requestedField]}
+                      rows={2}
+                      value={draft}
+                    />
+                    <VoiceInputButton
+                      disabled={busy}
+                      onTranscript={(text) =>
+                        setDraft((current) =>
+                          [current.trim(), text].filter(Boolean).join(" "),
+                        )
+                      }
+                    />
+                  </>
                 )}
                 <button className="primary-button" disabled={busy} type="submit">
                   Send
@@ -938,7 +1012,7 @@ export function IntakeChat() {
               {busy
                 ? "The controlled graph is processing the next step…"
                 : run?.status === "completed"
-                  ? "Tier 0 plan completed."
+                  ? "Farm plan completed. Continue below with scheduling or scenarios."
                   : "Use the action below to continue the same conversation."}
             </div>
           )}
@@ -989,8 +1063,11 @@ export function IntakeChat() {
             })}
           </dl>
           <p>
-            Anonymous details stay with this browser conversation. Reusable
-            cross-session memory will require sign-in.
+            {profileName
+              ? `${profileName}'s saved farm profile is loaded into this conversation.`
+              : getAccountToken()
+                ? "Your signed-in farm profile is available to the advisor."
+                : "Anonymous details stay with this browser conversation. Sign in to reuse farm details in future plans."}
           </p>
         </aside>
       </div>
@@ -1015,6 +1092,15 @@ export function IntakeChat() {
       {evidenceOutput ? <EvidencePanel output={evidenceOutput} /> : null}
       {completedOutput ? <SeasonPanel plan={completedOutput.season_plan} /> : null}
       {completedOutput ? <FinancePanel finance={completedOutput.finance} /> : null}
+      {completedOutput ? (
+        <PostPlanAssistant
+          conversationId={conversationId || run?.conversation_id || ""}
+          finance={completedOutput.finance}
+          intake={intake}
+          plan={completedOutput.season_plan}
+          selectedCropId={completedOutput.selected_crop_id}
+        />
+      ) : null}
       {trace ? <TracePanel trace={trace} /> : null}
       <span className="sr-only" aria-live="polite">
         {milestoneEvents.length} of {milestones.length} workflow milestones received.
@@ -1142,6 +1228,11 @@ export function CropChoices({
           </span>
         ) : null}
       </div>
+      {weather ? (
+        <p className="source-line">
+          {weather.attribution || "Weather data by Open-Meteo.com"} · provider: {weather.provider || "Open-Meteo"}
+        </p>
+      ) : null}
       <div className="crop-grid">
         {crops.map((crop) => (
           <article className={`crop-card${crop.rank === 1 ? " crop-card--best" : ""}`} key={crop.crop_id}>
@@ -1247,14 +1338,14 @@ export function SeasonPanel({ plan }: { plan: SeasonPlan }) {
           <p className="eyebrow">
             {plan.planning_basis === "confirmed_planting_date"
               ? "Dated season calendar"
-              : "Structured planting window"}
+              : "Dated calendar from sourced planting window"}
           </p>
           <h2 id="season-heading">{plan.crop}: planting through harvest</h2>
         </div>
         <span className="calculation-pill">
           {plan.planting_date && plan.harvest_date
-            ? `${plan.planting_date} → ${plan.harvest_date}`
-            : `${plan.planting_window_start} → ${plan.planting_window_end}`}
+            ? `${formatCalendarDate(plan.planting_date)} → ${formatCalendarDate(plan.harvest_date)}`
+            : `${formatMonthDay(plan.planting_window_start)} → ${formatMonthDay(plan.planting_window_end)}`}
         </span>
       </div>
       <ol className="timeline">
@@ -1262,13 +1353,17 @@ export function SeasonPanel({ plan }: { plan: SeasonPlan }) {
           <li key={`${activity.sequence}:${activity.title}`}>
             <div className="timeline__date">
               <span>{String(activity.sequence).padStart(2, "0")}</span>
-              <time>{activity.scheduled_date || activity.timing_window}</time>
+              <time>
+                {activity.scheduled_date
+                  ? formatCalendarDate(activity.scheduled_date)
+                  : formatTimingWindow(activity.timing_window)}
+              </time>
             </div>
             <div className="timeline__marker" aria-hidden="true"><span /></div>
             <article className="timeline__content">
               <div className="timeline__topline"><span className="activity-tag">{activity.activity_type}</span></div>
               <h3>{activity.title}</h3>
-              <p>{activity.timing_window}</p>
+              <p>{formatTimingWindow(activity.timing_window)}</p>
               <p>{activity.quantity === null ? "No quantity required" : `${formatNumber(activity.quantity)} ${activity.unit || ""}`}</p>
               {activity.weather_affected ? <p className="weather-note">Weather affected: {activity.weather_risk_codes.join(", ")}</p> : null}
               <p className="source-line">Sources: {activity.source_ids.join(", ")}</p>
@@ -1276,27 +1371,107 @@ export function SeasonPanel({ plan }: { plan: SeasonPlan }) {
           </li>
         ))}
       </ol>
-      <p className="source-line">{plan.data_origin} · exact dates require a farmer-confirmed planting date.</p>
+      <p className="source-line">
+        {plan.data_origin} · {plan.planning_basis === "confirmed_planting_date"
+          ? "dates use the farmer-confirmed planting date."
+          : "dates use the current or next sourced planting window; confirm before field action."}
+      </p>
     </section>
   );
 }
 
 export function FinancePanel({ finance }: { finance: FinanceProjection }) {
+  const [projection, setProjection] = useState(finance);
+  const [draftCosts, setDraftCosts] = useState<Record<string, string>>(
+    Object.fromEntries(
+      finance.line_items
+        .filter((item) => item.included_in_total)
+        .map((item) => [item.category, String(item.amount_bdt_per_acre)]),
+    ),
+  );
+  const [draftYield, setDraftYield] = useState(String(finance.expected_yield_kg_per_acre));
+  const [draftPrice, setDraftPrice] = useState(String(finance.selling_price_bdt_per_kg));
+  const [recalculating, setRecalculating] = useState(false);
+  const [recalculationError, setRecalculationError] = useState<string | null>(null);
+
+  async function submitRecalculation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setRecalculating(true);
+    setRecalculationError(null);
+    try {
+      setProjection(
+        await recalculateFinance({
+          crop_id: finance.crop_id,
+          farm_size: finance.normalized_area_acres,
+          farm_size_unit: "acre",
+          budget_bdt: finance.farmer_budget_bdt,
+          cost_overrides_bdt_per_acre: draftCosts,
+          expected_yield_kg_per_acre: draftYield,
+          selling_price_bdt_per_kg: draftPrice,
+        }),
+      );
+    } catch (caught) {
+      setRecalculationError(
+        caught instanceof Error ? caught.message : "The projection could not be recalculated.",
+      );
+    } finally {
+      setRecalculating(false);
+    }
+  }
+
+  const editableItems = projection.line_items.filter((item) => item.included_in_total);
+  const referenceItems = projection.line_items.filter((item) => !item.included_in_total);
   return (
     <section className="section-card" aria-labelledby="finance-heading">
       <div className="section-card__heading">
         <div>
           <p className="eyebrow">Deterministic financial projection</p>
-          <h2 id="finance-heading">{finance.crop} projection for {formatNumber(finance.normalized_area_acres)} acres</h2>
+          <h2 id="finance-heading">{projection.crop} projection for {formatNumber(projection.normalized_area_acres)} acres</h2>
         </div>
-        <span className="calculation-pill">{finance.formula_version}</span>
+        <span className="calculation-pill">{projection.formula_version}</span>
       </div>
+      <form className="explanation" onSubmit={submitRecalculation}>
+        <strong>Edit per-acre assumptions</strong>
+        <p>All totals are recalculated by the deterministic backend.</p>
+        <div className="form-grid">
+          {editableItems.map((item) => (
+            <label key={item.category}>
+              {item.item_name} (BDT/acre)
+              <input
+                min="0"
+                onChange={(event) =>
+                  setDraftCosts((current) => ({
+                    ...current,
+                    [item.category]: event.target.value,
+                  }))
+                }
+                required
+                step="0.01"
+                type="number"
+                value={draftCosts[item.category] ?? String(item.amount_bdt_per_acre)}
+              />
+            </label>
+          ))}
+          <label>
+            Expected yield (kg/acre)
+            <input min="0.01" onChange={(event) => setDraftYield(event.target.value)} required step="0.01" type="number" value={draftYield} />
+          </label>
+          <label>
+            Selling price (BDT/kg)
+            <input min="0.01" onChange={(event) => setDraftPrice(event.target.value)} required step="0.01" type="number" value={draftPrice} />
+          </label>
+        </div>
+        <button className="secondary-button" disabled={recalculating} type="submit">
+          {recalculating ? "Recalculating…" : "Recalculate projection"}
+        </button>
+        {recalculationError ? <p className="runtime-warning">{recalculationError}</p> : null}
+      </form>
       <div className="finance-layout">
         <div className="finance-table-wrap">
           <table className="finance-table">
             <thead><tr><th>Cost item</th><th>Per acre</th><th>Total</th><th>Source</th></tr></thead>
             <tbody>
-              {finance.line_items.map((item) => (
+              {editableItems.map((item) => (
                 <tr key={item.record_id}>
                   <th>{item.item_name}<span>{item.category}</span></th>
                   <td>{formatBdt(item.amount_bdt_per_acre)}</td>
@@ -1309,20 +1484,20 @@ export function FinancePanel({ finance }: { finance: FinanceProjection }) {
         </div>
         <aside className="projection-summary">
           <dl>
-            <div><dt>Total cost</dt><dd>{formatBdt(finance.total_cost_bdt)}</dd></div>
-            <div><dt>Expected production</dt><dd>{formatNumber(finance.expected_production_kg)} kg</dd></div>
-            <div><dt>Revenue</dt><dd>{formatBdt(finance.revenue_bdt)}</dd></div>
-            <div className="projection-summary__primary"><dt>Net profit</dt><dd>{formatBdt(finance.net_profit_bdt)}</dd></div>
-            <div><dt>ROI</dt><dd>{formatNumber(finance.roi_percent)}%</dd></div>
-            <div><dt>Break-even price</dt><dd>{formatBdt(finance.break_even_price_bdt_per_kg)}/kg</dd></div>
-            {finance.budget_status ? (
-              <div><dt>Budget status</dt><dd>{finance.budget_status}</dd></div>
+            <div><dt>Total cost</dt><dd>{formatBdt(projection.total_cost_bdt)}</dd></div>
+            <div><dt>Expected production</dt><dd>{formatNumber(projection.expected_production_kg)} kg</dd></div>
+            <div><dt>Revenue</dt><dd>{formatBdt(projection.revenue_bdt)}</dd></div>
+            <div className="projection-summary__primary"><dt>Net profit</dt><dd>{formatBdt(projection.net_profit_bdt)}</dd></div>
+            <div><dt>ROI</dt><dd>{formatPercent(projection.roi_percent)}</dd></div>
+            <div><dt>Break-even price</dt><dd>{formatBdt(projection.break_even_price_bdt_per_kg)}/kg</dd></div>
+            {projection.budget_status ? (
+              <div><dt>Budget status</dt><dd>{projection.budget_status}</dd></div>
             ) : null}
-            {finance.budget_gap_bdt !== null ? (
-              <div><dt>Budget gap</dt><dd>{formatBdt(finance.budget_gap_bdt)}</dd></div>
+            {projection.budget_gap_bdt !== null ? (
+              <div><dt>Budget gap</dt><dd>{formatBdt(projection.budget_gap_bdt)}</dd></div>
             ) : null}
-            {finance.affordable_area_acres !== null ? (
-              <div><dt>Affordable area</dt><dd>{formatNumber(finance.affordable_area_acres)} acres</dd></div>
+            {projection.affordable_area_acres !== null ? (
+              <div><dt>Affordable area</dt><dd>{formatNumber(projection.affordable_area_acres)} acres</dd></div>
             ) : null}
           </dl>
         </aside>
@@ -1330,12 +1505,22 @@ export function FinancePanel({ finance }: { finance: FinanceProjection }) {
       <div className="explanation">
         <strong>Calculation assumptions</strong>
         <ul>
-          {finance.assumptions.map((assumption) => (
+          {projection.assumptions.map((assumption) => (
             <li key={assumption}>{assumption}</li>
           ))}
         </ul>
       </div>
-      <p className="source-line">{finance.data_origin} · values use confirmed farm size and structured records.</p>
+      <details className="explanation">
+        <summary>Inspect source reference rows</summary>
+        <ul>
+          {referenceItems.map((item) => (
+            <li key={item.record_id}>
+              {item.item_name}: {formatBdt(item.amount_bdt_per_acre)}/acre · {item.source_ids.join(", ")}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <p className="source-line">{projection.data_origin} · values use confirmed farm size and structured records.</p>
     </section>
   );
 }

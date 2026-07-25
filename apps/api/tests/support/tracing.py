@@ -181,6 +181,9 @@ class MemoryTraceRepository:
     async def flush_steps(self) -> None:
         return None
 
+    async def rollback(self) -> None:
+        return None
+
     async def list_steps(self, run_id: UUID) -> list[StepTraceRecord]:
         return sorted(
             (step for step in self.steps.values() if step.agent_run_id == run_id),

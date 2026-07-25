@@ -11,6 +11,7 @@ from agrisense_api.db.models.crop_data import (
     CropFinancialBaseline,
     CropMaster,
     CropRequirement,
+    CropSoilRequirement,
     CropSource,
     CropValidationIssue,
     ExpectedYield,
@@ -19,6 +20,7 @@ from agrisense_api.db.models.crop_data import (
     MarketPriceAssumption,
 )
 from agrisense_api.db.models.entities import (
+    AdvancedPaymentIntent,
     AgentRun,
     AgentStep,
     Conversation,
@@ -41,6 +43,7 @@ from agrisense_api.db.models.entities import (
 )
 
 __all__ = [
+    "AdvancedPaymentIntent",
     "AgentRun",
     "AgentStep",
     "Conversation",
@@ -51,6 +54,7 @@ __all__ = [
     "CropFinancialBaseline",
     "CropMaster",
     "CropRequirement",
+    "CropSoilRequirement",
     "CropSource",
     "CropValidationIssue",
     "ExpectedYield",

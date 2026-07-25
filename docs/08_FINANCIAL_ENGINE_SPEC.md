@@ -67,6 +67,17 @@ break_even_yield = total_cost / expected_selling_price, when selling_price > 0
 
 The farmer/judge may edit source-backed defaults. Recalculation must happen in deterministic code without another LLM call.
 
+When an authoritative record supplies only a complete production-cost total,
+the deterministic engine allocates that total across seed, fertilizer, labor,
+irrigation, crop protection, machinery/land preparation, transport, and
+contingency using versioned configurable default shares that sum to 100%.
+Those defaults are labeled as assumptions rather than source observations.
+
+Farmer edits to the eight per-acre categories, expected yield, or selling price
+are submitted to `POST /api/v1/finance/recalculate`. The backend validates the
+values, reloads the crop's structured records, and recalculates every output.
+The browser only renders returned values.
+
 ## Required tests
 
 - area scaling

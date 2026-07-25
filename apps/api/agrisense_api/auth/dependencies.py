@@ -15,6 +15,18 @@ from agrisense_api.db.session import get_db_session
 SessionDependency = Annotated[AsyncSession, Depends(get_db_session)]
 
 
+async def require_bearer_header(
+    authorization: Annotated[str | None, Header()] = None,
+) -> str:
+    """Reject missing or malformed auth before opening a database session."""
+    if authorization is None:
+        raise _unauthorized()
+    scheme, separator, token = authorization.partition(" ")
+    if separator != " " or scheme.casefold() != "bearer" or not token:
+        raise _unauthorized()
+    return token
+
+
 async def optional_account(
     session: SessionDependency,
     authorization: Annotated[str | None, Header()] = None,

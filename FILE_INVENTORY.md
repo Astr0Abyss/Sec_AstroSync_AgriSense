@@ -5,7 +5,12 @@ Phase 3 RAG/memory foundation, location/weather APIs, deterministic engines,
 the Tier 0 LangGraph pipeline, the integrated Next.js workflow, and the
 production deployment artifacts. It also includes the final-main
 intake/season/recovery and anonymous-memory resilience corrections and their
-focused regression tests.
+focused regression tests, plus the post-consolidation bounded RAG/prompt
+hardening and its workflow regressions.
+The bounded Tier 1/Tier 2 slice is owned by
+`apps/api/agrisense_api/advanced/`, migration `20260725_0006`,
+`apps/web/app/advanced/`, `apps/web/components/chat/voice-input-button.tsx`,
+`apps/web/lib/advanced-api.ts`, and the nine-crop handoff additions.
 Credential-bearing local text files, generated dependencies/builds, the
 official problem PDF, and the unsanitized VPS reference remain local-only
 through `.gitignore`.
@@ -38,11 +43,19 @@ through `.gitignore`.
 - `apps/api/agrisense_api/api/router.py`
 - `apps/api/agrisense_api/api/routes/__init__.py`
 - `apps/api/agrisense_api/api/routes/agent.py`
+- `apps/api/agrisense_api/api/routes/plans.py`
+- `apps/api/agrisense_api/disease/__init__.py`
+- `apps/api/agrisense_api/disease/routes.py`
+- `apps/api/agrisense_api/disease/schemas.py`
+- `apps/api/agrisense_api/disease/service.py`
+- `apps/api/agrisense_api/disease/models/crop-disease-mobilenetv3.onnx`
+- `apps/api/agrisense_api/schemas/plan.py`
 - `apps/api/agrisense_api/api/routes/auth.py`
 - `apps/api/agrisense_api/api/routes/conversations.py`
 - `apps/api/agrisense_api/api/routes/health.py`
 - `apps/api/agrisense_api/api/routes/location.py`
 - `apps/api/agrisense_api/api/routes/weather.py`
+- `apps/api/agrisense_api/api/routes/finance.py`
 - `apps/api/agrisense_api/agent/__init__.py`
 - `apps/api/agrisense_api/agent/checkpoint.py`
 - `apps/api/agrisense_api/agent/context.py`
@@ -165,9 +178,20 @@ through `.gitignore`.
 - `apps/web/app/signin/page.tsx`
 - `apps/web/app/signup/page.tsx`
 - `apps/web/app/profile/page.tsx`
+- `apps/web/app/advanced/page.tsx`
+- `apps/api/agrisense_api/advanced/payments.py`
+- `apps/api/alembic/versions/20260725_0007_advanced_payment_intents.py`
+- `apps/web/app/disease-detection/page.tsx`
 - `apps/web/components/account/profile-fields.tsx`
+- `apps/web/components/account/saved-plans.tsx`
+- `apps/web/components/chat/post-plan-assistant.tsx`
+- `apps/web/components/chat/voice-input-button.tsx`
+- `apps/web/components/disease/disease-checker.tsx`
 - `apps/web/lib/account-api.ts`
+- `apps/web/lib/advanced-api.ts`
 - `apps/web/lib/auth-session.ts`
+- `apps/web/lib/disease-api.ts`
+- `apps/web/lib/plan-api.ts`
 - `apps/web/README.md`
 - `apps/web/package.json`
 - `apps/web/tsconfig.json`
@@ -196,6 +220,7 @@ through `.gitignore`.
 - `apps/web/tests/setup.ts`
 - `apps/web/tests/agent-api.test.ts`
 - `apps/web/tests/account-api.test.ts`
+- `apps/web/tests/authenticated-planning.test.tsx`
 - `apps/web/tests/stream-resume.test.tsx`
 - `apps/web/tests/tier0-results.test.tsx`
 - `apps/web/tests/fixtures/tier0-results.ts`

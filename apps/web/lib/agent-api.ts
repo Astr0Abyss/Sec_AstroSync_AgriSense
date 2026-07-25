@@ -206,7 +206,19 @@ export interface WeatherEvidence {
   max_daily_rain_mm: ApiDecimal;
   max_wind_kph: ApiDecimal;
   is_stale: boolean;
+  provider?: string;
+  attribution?: string;
   data_origin: DataOrigin;
+}
+
+export interface FinanceRecalculationRequest {
+  crop_id: string;
+  farm_size: ApiDecimal;
+  farm_size_unit: "acre";
+  budget_bdt?: ApiDecimal | null;
+  cost_overrides_bdt_per_acre: Record<string, ApiDecimal>;
+  expected_yield_kg_per_acre: ApiDecimal;
+  selling_price_bdt_per_kg: ApiDecimal;
 }
 
 export type EmptyAgentSafeOutput = Record<string, never>;
@@ -322,10 +334,13 @@ export interface AcceptedRun {
   stream_url: string;
 }
 
-const configuredBase = process.env.NEXT_PUBLIC_API_URL?.trim();
+const configuredBase =
+  process.env.NODE_ENV === "development"
+    ? ""
+    : process.env.NEXT_PUBLIC_API_URL?.trim();
 export const API_BASE_URL = (configuredBase || "").replace(/\/$/, "");
 
-async function requestJson<T>(
+export async function requestJson<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
@@ -445,6 +460,17 @@ export function getAgentTrace(
   });
 }
 
+export function recalculateFinance(
+  payload: FinanceRecalculationRequest,
+  signal?: AbortSignal,
+): Promise<FinanceProjection> {
+  return requestJson<FinanceProjection>("/api/v1/finance/recalculate", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}
+
 export interface StreamProgressOptions {
   signal?: AbortSignal;
   lastEventId?: number;
@@ -556,8 +582,8 @@ export async function waitForAgentRun(
     intervalMs?: number;
   } = {},
 ): Promise<AgentRun> {
-  const timeoutMs = options.timeoutMs ?? 125_000;
-  const intervalMs = options.intervalMs ?? 500;
+  const timeoutMs = options.timeoutMs ?? 90_000;
+  const intervalMs = options.intervalMs ?? 1_500;
   const deadline = Date.now() + timeoutMs;
   let run = await getAgentRun(runId, options.signal);
   while (run.status === "queued" || run.status === "running") {

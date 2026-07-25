@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from agrisense_api.engines.errors import DeterministicEngineError, EngineErrorCode
 from agrisense_api.engines.ranking import DeterministicCropRankingEngine
+from agrisense_api.engines.records import SoilRequirementRecord
 from agrisense_api.engines.repository import InMemoryCropDataRepository
 from agrisense_api.engines.schemas import (
     AreaUnit,
@@ -86,6 +87,36 @@ async def test_identical_inputs_produce_identical_ranking() -> None:
     second = await engine.rank(_request())
 
     assert first == second
+
+
+@pytest.mark.asyncio
+async def test_structured_soil_match_changes_score_and_citations() -> None:
+    soil_record = SoilRequirementRecord(
+        soil_texture_class="medium",
+        preferred_soil_types="loam;silt_loam",
+        acceptable_soil_types="clay_loam",
+        avoid_soil_conditions="waterlogged",
+        drainage_requirement="well_drained",
+        land_type="highland",
+        ph_min=Decimal("5.5"),
+        ph_max=Decimal("7"),
+        unit="pH",
+        source_ids=("soil-source",),
+    )
+    repository = InMemoryCropDataRepository(
+        [
+            replace(crop_bundle("maize"), soil_requirements=(soil_record,)),
+            crop_bundle("mustard"),
+            crop_bundle("wheat"),
+        ]
+    )
+
+    result = await DeterministicCropRankingEngine(repository).rank(_request())
+    maize = next(crop for crop in result.ranked_crops if crop.crop_id == "maize")
+
+    assert maize.score_breakdown.soil == Decimal("10")
+    assert "soil-source" in maize.source_ids
+    assert any("matched preferred structured soil" in item for item in maize.assumptions)
 
 
 @pytest.mark.asyncio

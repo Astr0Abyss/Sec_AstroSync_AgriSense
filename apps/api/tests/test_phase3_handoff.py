@@ -20,9 +20,9 @@ HANDOFF_ROOT = REPOSITORY_ROOT / "data" / "phase2_crop_handoff"
 def test_validated_handoff_counts_and_source_boundaries() -> None:
     bundle = load_handoff(HANDOFF_ROOT)
 
-    assert bundle.structured_core_records == 149
-    assert bundle.structured_total_records == 188
-    assert len(bundle.source_ids) == 27
+    assert bundle.structured_core_records == 192
+    assert bundle.structured_total_records == 246
+    assert len(bundle.source_ids) == 42
     assert len(bundle.rag_chunks) == 42
     assert len({chunk.content for chunk in bundle.rag_chunks}) == 42
     assert {chunk.crop_id for chunk in bundle.rag_chunks} == {
@@ -60,8 +60,8 @@ def test_dry_run_is_non_mutating_and_reports_expected_counts() -> None:
     )
 
     assert stats.dry_run is True
-    assert stats.structured_core_records == 149
-    assert stats.structured_total_records == 188
+    assert stats.structured_core_records == 192
+    assert stats.structured_total_records == 246
     assert stats.documents.input_rows == 16
     assert stats.chunks.input_rows == 42
     assert stats.embeddings_generated == 42

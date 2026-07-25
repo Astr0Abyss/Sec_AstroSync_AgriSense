@@ -13,7 +13,9 @@ import {
   signOut,
   updateProfile,
 } from "@/lib/account-api";
+import { SavedPlans } from "@/components/account/saved-plans";
 import { clearTier0Session } from "@/lib/conversation-session";
+import { getSavedPlans, type SavedPlanSummary } from "@/lib/plan-api";
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -21,13 +23,26 @@ export default function ProfilePage() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [plans, setPlans] = useState<SavedPlanSummary[]>([]);
+  const [plansError, setPlansError] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     getProfile(controller.signal)
       .then(setProfile)
       .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : "Profile unavailable.");
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : "Profile unavailable.");
+        }
+      });
+    getSavedPlans(controller.signal)
+      .then(setPlans)
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setPlansError(
+            reason instanceof Error ? reason.message : "Saved plans unavailable.",
+          );
+        }
       });
     return () => controller.abort();
   }, []);
@@ -86,6 +101,8 @@ export default function ProfilePage() {
           </button>
         </div>
       </form>
+      {plansError ? <p className="form-error" role="alert">{plansError}</p> : null}
+      <SavedPlans plans={plans} />
     </section>
   );
 }

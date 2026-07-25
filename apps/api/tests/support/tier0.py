@@ -54,6 +54,7 @@ class ScriptedModelProvider(StructuredModelProvider):
         self.fail = fail
         self.intake_payload = intake_payload or {}
         self.calls: list[str] = []
+        self.prompts: list[tuple[str, str]] = []
 
     async def generate_json(
         self,
@@ -64,6 +65,7 @@ class ScriptedModelProvider(StructuredModelProvider):
     ) -> tuple[dict[str, Any], int | None, int | None]:
         del json_schema
         self.calls.append(schema_name)
+        self.prompts.append((schema_name, prompt))
         if self.fail is not None:
             raise self.fail
         if schema_name == "IntakeExtraction":
@@ -110,6 +112,7 @@ class Tier0TestServices:
         empty_rag: bool = False,
         rag_content: str = "Validated agronomic evidence for testing.",
         rag_source_id: str | None = None,
+        duplicate_rag: bool = False,
     ) -> None:
         repository = InMemoryCropDataRepository(
             [
@@ -127,7 +130,9 @@ class Tier0TestServices:
         self.empty_rag = empty_rag
         self.rag_content = rag_content
         self.rag_source_id = rag_source_id
+        self.duplicate_rag = duplicate_rag
         self.calls: list[str] = []
+        self.rag_requests: list[dict[str, Any]] = []
 
     async def search_locations(self, location_text: str) -> list[LocationCandidate]:
         self.calls.append("location")
@@ -170,31 +175,36 @@ class Tier0TestServices:
         crop_id: str | None = None,
         top_k: int = 5,
     ) -> list[RagRetrievalResult]:
-        del query, top_k
         self.calls.append("rag")
+        self.rag_requests.append(
+            {
+                "query": query,
+                "crop_id": crop_id,
+                "top_k": top_k,
+            }
+        )
         if self.empty_rag:
             return []
         selected = crop_id or "wheat"
-        return [
-            RagRetrievalResult(
-                chunk_id=f"chunk-{selected}",
-                crop_id=selected,
-                crop=selected.title(),
-                topic="calendar",
-                content=self.rag_content,
-                similarity_score=self.rag_score,
-                source_ids=[self.rag_source_id or f"src-{selected}"],
-                source_title="Validated crop guide",
-                organization="BARI",
-                source_url="https://example.invalid/source",
-                source_location="section 1",
-                source_year=2024,
-                data_status="validated",
-                validation_status="validated",
-                calculator_source=False,
-                metadata={},
-            )
-        ]
+        result = RagRetrievalResult(
+            chunk_id=f"chunk-{selected}",
+            crop_id=selected,
+            crop=selected.title(),
+            topic="calendar",
+            content=self.rag_content,
+            similarity_score=self.rag_score,
+            source_ids=[self.rag_source_id or f"src-{selected}"],
+            source_title="Validated crop guide",
+            organization="BARI",
+            source_url="https://example.invalid/source",
+            source_location="section 1",
+            source_year=2024,
+            data_status="validated",
+            validation_status="validated",
+            calculator_source=False,
+            metadata={},
+        )
+        return [result, result.model_copy()] if self.duplicate_rag else [result]
 
     async def rank_crops(
         self,

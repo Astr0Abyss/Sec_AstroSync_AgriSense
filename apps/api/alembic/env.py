@@ -10,6 +10,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import URL, Connection, make_url
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from agrisense_api.core.config import Settings
 from agrisense_api.db import models as _models  # noqa: F401
 from agrisense_api.db.base import Base
 from alembic import context
@@ -25,9 +26,10 @@ target_metadata = Base.metadata
 def _direct_database_url() -> URL:
     """Return a validated async SQLAlchemy URL without logging its value."""
 
-    raw_url = os.getenv("DATABASE_URL_DIRECT")
-    if not raw_url:
+    configured_url = Settings().database_url_direct
+    if configured_url is None:
         raise RuntimeError("DATABASE_URL_DIRECT is required for Alembic")
+    raw_url = configured_url.get_secret_value()
 
     try:
         url = make_url(raw_url)

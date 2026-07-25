@@ -60,7 +60,7 @@ async def test_generates_dated_full_season_calendar() -> None:
 
 
 @pytest.mark.asyncio
-async def test_missing_planting_date_returns_supported_window_not_exact_dates() -> None:
+async def test_missing_planting_date_uses_deterministic_sourced_window_anchor() -> None:
     engine = DeterministicSeasonCalendarEngine(
         InMemoryCropDataRepository([crop_bundle("wheat", crop="Wheat")])
     )
@@ -83,10 +83,10 @@ async def test_missing_planting_date_returns_supported_window_not_exact_dates() 
         )
     )
 
-    assert result.planning_basis == "structured_planting_window"
-    assert result.planting_date is None
-    assert result.harvest_date is None
+    assert result.planning_basis == "next_structured_window"
+    assert result.planting_date == date(2026, 11, 15)
+    assert result.harvest_date == date(2027, 3, 5)
     assert result.planting_window_start
     assert result.planting_window_end
-    assert all(activity.scheduled_date is None for activity in result.activities)
+    assert all(activity.scheduled_date is not None for activity in result.activities)
     assert all(activity.timing_window for activity in result.activities)

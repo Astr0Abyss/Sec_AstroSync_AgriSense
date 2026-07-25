@@ -6,12 +6,12 @@ decision in live weather and cited agricultural evidence, ranks at least three
 crops deterministically, resumes after crop selection, and returns a dated
 season plan and deterministic financial projection with a safe trace.
 
-The verified Tier 0 baseline is deployed from `deploy/tier0-production`. The
-final `main` branch also contains OpenAI-only intake, season-recovery,
-failure-reset, and memory-boundary corrections that are not deployed yet, so
-the URLs below must not be used to validate those corrections. The application
-does not implement bdapps payments, disease detection, or any Tier 1/Tier 2
-feature.
+The current production release includes the consolidated farmer journey,
+account-scoped saved plans, deterministic scenario simulation, fertilizer and
+irrigation follow-up guidance, and CropCare leaf-disease screening. CropCare
+uses a bundled 16-class MobileNetV3 model as a screening aid; it does not
+replace local expert diagnosis or authorize chemical treatment. The
+application does not implement bdapps payments.
 
 - Frontend: https://agrisense-ai-tier0.vercel.app
 - Backend: https://sec-agrisense.duckdns.org
@@ -26,9 +26,11 @@ feature.
 - Neon PostgreSQL, pgvector RAG, active-conversation state, account-gated
   relational farmer-memory foundations, and PostgreSQL checkpoints
 - Real Nominatim location confirmation and Open-Meteo weather adapters
-- Seven-crop structured relational source data
+- Nine-crop structured relational source data
 - Deterministic crop ranking, season calendar, weather risk, and finance
 - Ordered SSE progress and persisted `agent_runs` / `agent_steps` trace
+- Account-owned saved plans with calendar and financial detail views
+- In-memory leaf-image screening through the CropCare MobileNetV3 model
 - 1536-dimensional `text-embedding-3-large` RAG data in the authorized Neon
   target
 
@@ -42,7 +44,7 @@ values block calculations instead of becoming zero.
 apps/api/                    FastAPI, LangGraph, data services, engines, tests
 apps/web/                    Next.js live Tier 0 UI and labeled fixture previews
 packages/shared/             Small stable frontend contracts
-data/phase2_crop_handoff/    Validated seven-crop structured/RAG handoff
+data/phase2_crop_handoff/    Validated nine-crop structured/RAG handoff
 docs/                        Architecture, contracts, testing, and operations
 deployment/                  Versioned systemd, Nginx, preflight, health, rollback
 ```
@@ -86,6 +88,13 @@ Open `http://127.0.0.1:3000/conversation` for the complete Tier 0 flow.
 - `POST /api/v1/conversations/{conversation_id}/select-crop`
 - `GET /api/v1/location/search`
 - `GET /api/v1/weather`
+- `GET /api/v1/plans`
+- `GET /api/v1/plans/{plan_id}`
+- `POST /api/v1/finance/recalculate`
+- `GET /api/v1/advanced/crops`
+- `POST /api/v1/advanced/scenarios/simulate`
+- `POST /api/v1/advanced/pest-risk`
+- `POST /api/v1/disease/screen`
 
 The UI creates an anonymous conversation, accepts a vague request, sends
 cumulative explicit intake plus the requested follow-up field, consumes the
@@ -116,7 +125,7 @@ pnpm --filter web build
 ```
 
 Neon development integration tests are opt-in and reject non-Neon hosts. They
-cover readiness, seven-crop repositories, pgvector retrieval with citation
+cover readiness, nine-crop repositories, pgvector retrieval with citation
 metadata, checkpoint resume, memory isolation, and Tier 0 result persistence.
 No test runs `alembic upgrade`.
 
@@ -132,6 +141,29 @@ No test runs `alembic upgrade`.
 | Standalone recommendation/plan/trace preview routes | Labeled UI fixtures |
 | VPS, HTTPS, CORS, SSE proxy, Vercel | Deployed and live-journey verified |
 | bdapps | Deferred / not performed |
+
+## Presentation walkthrough
+
+1. Open the [live farmer advisor](https://agrisense-ai-tier0.vercel.app/conversation)
+   and begin with an incomplete request such as “What should I grow this
+   season?”
+2. Show that AgriSense asks only for missing farm facts, confirms location,
+   calls real weather, and ranks three crops with inspectable score components
+   and citations.
+3. Select a crop and present the dated season plan, itemized deterministic
+   finance, ROI, break-even values, and safe execution trace.
+4. Sign in to demonstrate saved farmer facts and saved plans across sessions.
+5. Open the [planning laboratory](https://agrisense-ai-tier0.vercel.app/advanced)
+   for direct finance scenarios and weather-based pest-risk screening. These
+   tools require a farmer account but do not request OTP or payment.
+6. Optionally demonstrate CropCare as a non-diagnostic image screening aid,
+   emphasizing that images are processed in memory and results require local
+   expert confirmation.
+
+Recommended presentation emphasis: deterministic calculations, real external
+observations, source-backed recommendations, persisted state, and the visible
+safe trace. Do not present CropCare as a laboratory diagnosis or claim bdapps
+payment integration.
 
 ## Safety
 

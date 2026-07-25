@@ -72,11 +72,11 @@ backend pytest reports
 - [x] Implement long-term confirmed farmer-memory repository foundations
 - [x] Gate reusable memory facts/summaries to authenticated non-anonymous
   subjects; anonymous users retain only active-conversation state
-- [-] Connect Robi/Airtel account sign-up, sign-in, profile editing, and
-  authenticated conversation hydration. Code, migration, focused backend
-  tests, frontend lint, and typecheck pass; `20260725_0003` is applied to the
-  approved Neon development target. Farmer-driven local UI verification is
-  pending.
+- [x] Connect Robi/Airtel account sign-up, sign-in, profile editing, and
+  authenticated conversation hydration. The shell reacts to signup/signout
+  session changes, new chats prefill all six saved farm fields, and focused
+  frontend regressions cover both behaviors. Revision `20260725_0003` is
+  applied to the approved Neon development target.
 - [x] Restrict categorical farmer inputs to supported soil, water, season, and
   farm-size-unit choices; deterministically accept close spelling mistakes and
   loop on invalid values without inventing facts.
@@ -133,8 +133,9 @@ backend pytest reports
 - [x] Add transparent formulas, assumptions, score components, and source IDs
 - [x] Wire real location, weather, RAG, ranking, finance, and calendar services
   into the controlled graph
-- [-] Add crop-specific structured soil compatibility records; current ranking
-  uses an explicit neutral soil component rather than inventing agronomic mappings
+- [x] Add crop-specific structured soil compatibility records and deterministic
+  soil scoring with source IDs; migration 0006 and the updated handoff still
+  require an explicitly approved Neon apply
 
 ## Phase 5 — LangGraph Tier 0 flow
 
@@ -201,6 +202,10 @@ backend pytest reports
 - [x] RAG source/citation display with low-confidence warning
 - [x] Real weather evidence display
 - [x] Live SSE milestones and persisted judge-visible trace
+- [x] Recover safely from an aborted workflow database transaction, bound
+  reconnect polling, and keep Start over available during reconnect
+- [x] Restore saved-plan activity timing windows for plans created without a
+  farmer-confirmed planting date
 - [x] Loading, empty, error, retry, and unavailable states
 - [ ] Bengali/English text toggle if time remains
 - [x] Mobile responsive layout
@@ -257,7 +262,16 @@ backend pytest reports
 - [x] Complete all local and Neon development Tier 0 acceptance tests
 - [x] Record the final farmer-journey, RAG, finance, refresh, trace, security,
   and real-versus-mocked evidence in `docs/TIER0_ACCEPTANCE_REPORT.md`
-- [ ] Add bdapps CaaS sandbox only after Tier 0 is stable
+- [ ] Revisit bdapps CaaS only after explicit post-Tier-0 approval
+  - [x] Require a valid farmer session before rendering `/advanced` or invoking
+    the standalone finance-scenario and pest-risk actions
+  - [ ] Add explicit per-run consent, OTP request/verification, stable
+    external transaction IDs, stored receipts, and deterministic result release
+  - [x] Add migration `0007` for account-owned advanced payment intents
+  - [ ] Apply migration `0007` to an approved local/development database
+  - [ ] Run one separately approved bdapps test-number OTP/debit smoke test
+  - [ ] Replace the pest-risk page's bounded demonstration observations with
+    the signed-in farm's latest real weather snapshot before production charging
 - [x] Finish README real-vs-mock table
 - [ ] Prepare four-minute demo
 - [ ] Prepare two-to-three-minute Q&A
@@ -283,3 +297,55 @@ backend pytest reports
 - [x] Pass Ruff, mypy, 184 backend tests, 28 frontend tests, the frontend
   production build, and the dedicated Tier 0 workflow regression.
 - [x] Complete tracked/non-ignored-untracked secret and generated-file review.
+
+## Post-consolidation workflow hardening
+
+- [x] Review all 16 proposals in `ALL_FIXES.md` against the consolidated
+  contracts; retain already-correct behavior and reject incompatible
+  concurrency, provider-routing, checkpoint, index, and environment changes.
+- [x] Bound final explanation context to the selected crop, deduplicate
+  evidence by chunk ID, cap excerpts, and preserve Bengali/Unicode prompt text.
+- [x] Enrich the initial RAG query with location and cultivation topics and use
+  bounded six-chunk initial and eight-chunk selected-crop retrieval windows.
+- [x] Add regressions for retrieval arguments, prompt Unicode, selected-crop
+  context, evidence bounds, and duplicate citations.
+- [x] Pass backend format, Ruff, strict mypy, 27 focused workflow tests, and
+  the complete backend suite with 186 passed and 8 environment-gated skips.
+
+## Bounded Tier 1 / Tier 2 merge
+
+- [x] Harden Tier 0 completion with deterministic current/next-window calendar
+  dates when the farmer omits an optional planting date.
+- [x] Expose eight editable itemized cost categories and recalculate all
+  projections through deterministic backend code.
+- [x] Carry Open-Meteo provider attribution into the completed farmer result.
+- [x] Isolate optional CropCare runtime dependencies from Tier 0 application
+  import and test collection.
+
+- [x] Add deterministic scenario finance with explicit cost, yield, price,
+  rainfall-advisory, and budget deltas.
+- [x] Keep the conversation available after plan completion, with fertilizer
+  and irrigation answers drawn only from validated calendar activities and
+  farmer-configurable scenario simulation using the actual farm area/budget.
+- [x] Expose finalized plans through authenticated owner-scoped list/detail
+  APIs and show them on the farmer profile with calendar and finance results.
+- [x] Integrate the supplied CropCare MobileNetV3 ONNX model as an authenticated
+  leaf-screening endpoint and farmer-facing upload chat. Images are processed
+  in memory and discarded; low-confidence/crop-mismatch results request another
+  image and never prescribe chemical treatment.
+- [ ] Complete labeled real-field evaluation for all 16 CropCare classes before
+  treating image screening as agronomically validated diagnosis.
+- [x] Add cited weather-based rice-blast and potato-late-blight screening
+  without claiming image diagnosis.
+- [x] Add Bangla digit/term normalization, Banglish detection, and
+  browser-dependent Bangla/English voice input.
+- [x] Load farmer-selectable advanced crops from active Neon structured records
+  having validated pgvector evidence; do not hardcode crop options.
+- [x] Add nine-crop structured records, crop-specific soil records, and
+  request-scoped crop-bundle caching.
+- [ ] Apply migration 0006 and import the updated handoff into Neon after
+  explicit environment approval.
+- [ ] Ingest validated Jute/Sesame vector evidence before those crops can appear
+  in the farmer selector.
+- [ ] Replace seeded marketplace offers and configure/evaluate a vision
+  provider before enabling those production features.

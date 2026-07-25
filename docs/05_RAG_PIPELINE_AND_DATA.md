@@ -86,6 +86,12 @@ Default:
 6. Select top 5 final chunks.
 7. Return content plus complete source metadata.
 
+The Tier 0 workflow uses explicit bounded overrides around this default:
+six candidates for initial location/season/soil/water suitability and eight
+crop-filtered candidates after the farmer selects a crop. Before explanation,
+duplicate chunk IDs are removed and each supplied content excerpt is capped at
+600 characters.
+
 ## Query examples
 
 - `mustard rabi loam fertilizer split application Bangladesh`
@@ -104,7 +110,7 @@ The generation model receives:
 It must:
 
 - use only supplied evidence for agronomic claims
-- attach citation IDs to claims
+- attach supplied evidence chunk IDs to claims
 - state uncertainty when evidence conflicts or is missing
 - never invent a dosage, date, yield, or price
 

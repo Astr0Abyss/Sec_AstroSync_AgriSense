@@ -16,6 +16,20 @@ class RequirementRecord:
 
 
 @dataclass(frozen=True)
+class SoilRequirementRecord:
+    soil_texture_class: str
+    preferred_soil_types: str
+    acceptable_soil_types: str | None
+    avoid_soil_conditions: str | None
+    drainage_requirement: str
+    land_type: str | None
+    ph_min: Decimal | None
+    ph_max: Decimal | None
+    unit: str | None
+    source_ids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class CostRecord:
     record_id: str
     category: str
@@ -92,6 +106,7 @@ class CropBundle:
     master_unit: str | None
     master_source_ids: tuple[str, ...]
     requirements: tuple[RequirementRecord, ...] = field(default_factory=tuple)
+    soil_requirements: tuple[SoilRequirementRecord, ...] = field(default_factory=tuple)
     costs: tuple[CostRecord, ...] = field(default_factory=tuple)
     expected_yield: YieldRecord | None = None
     price: PriceRecord | None = None

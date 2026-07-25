@@ -14,6 +14,16 @@ from agrisense_api.engines.schemas import (
 from agrisense_api.engines.units import normalize_area_to_acres
 
 MONEY_TOLERANCE = Decimal("0.01")
+DEFAULT_COST_SHARES = {
+    "seed": Decimal("0.12"),
+    "fertilizer": Decimal("0.25"),
+    "labor": Decimal("0.22"),
+    "irrigation": Decimal("0.10"),
+    "crop_protection": Decimal("0.08"),
+    "machinery_land_preparation": Decimal("0.12"),
+    "transport": Decimal("0.06"),
+    "contingency": Decimal("0.05"),
+}
 
 
 def _require(
@@ -77,12 +87,12 @@ def calculate_finance(
         crop_id=crop.crop_id,
         field="total_cost_bdt_per_acre",
     )
-    yield_per_acre = _require(
+    yield_per_acre = request.expected_yield_kg_per_acre or _require(
         expected_yield.value,
         crop_id=crop.crop_id,
         field="expected_yield_kg_per_acre",
     )
-    selling_price = _require(
+    selling_price = request.selling_price_bdt_per_kg or _require(
         price.value,
         crop_id=crop.crop_id,
         field="selling_price_bdt_per_kg",
@@ -126,7 +136,27 @@ def calculate_finance(
             details={"crop_id": crop.crop_id},
         )
 
-    full_cost = total_cost_per_acre * area_acres
+    unknown_overrides = set(request.cost_overrides_bdt_per_acre) - set(DEFAULT_COST_SHARES)
+    if unknown_overrides:
+        raise DeterministicEngineError(
+            code=EngineErrorCode.INVALID_INPUT,
+            message="One or more cost override categories are unsupported.",
+            details={"categories": sorted(unknown_overrides)},
+        )
+    editable_costs = {
+        category: request.cost_overrides_bdt_per_acre.get(
+            category,
+            total_cost_per_acre * share,
+        )
+        for category, share in DEFAULT_COST_SHARES.items()
+    }
+    effective_cost_per_acre = sum(editable_costs.values(), Decimal("0"))
+    if effective_cost_per_acre <= 0:
+        raise DeterministicEngineError(
+            code=EngineErrorCode.INVALID_INPUT,
+            message="The itemized production cost must be positive.",
+        )
+    full_cost = effective_cost_per_acre * area_acres
     production = yield_per_acre * area_acres
     revenue = production * selling_price
     net_profit = revenue - full_cost
@@ -140,7 +170,7 @@ def calculate_finance(
         else None
     )
     affordable_area = (
-        min(area_acres, request.budget_bdt / total_cost_per_acre)
+        min(area_acres, request.budget_bdt / effective_cost_per_acre)
         if request.budget_bdt is not None
         else None
     )
@@ -159,10 +189,22 @@ def calculate_finance(
             item_name=total_row.item_name,
             amount_bdt_per_acre=total_row_value,
             amount_bdt=total_row_value * area_acres,
-            included_in_total=True,
+            included_in_total=False,
             source_ids=list(total_row.source_ids),
         )
     ]
+    line_items.extend(
+        FinancialLineItem(
+            record_id=f"editable-{category}",
+            category=category,
+            item_name=category.replace("_", " ").title(),
+            amount_bdt_per_acre=amount,
+            amount_bdt=amount * area_acres,
+            included_in_total=True,
+            source_ids=list(total_row.source_ids),
+        )
+        for category, amount in editable_costs.items()
+    )
     for row in crop.costs:
         if row.record_id == total_row.record_id:
             continue
@@ -209,19 +251,17 @@ def calculate_finance(
         break_even_price_bdt_per_kg=break_even_price,
         break_even_yield_total_kg=break_even_yield_total,
         break_even_yield_kg_per_acre=break_even_yield_per_acre,
-        cost_per_acre_bdt=total_cost_per_acre,
+        cost_per_acre_bdt=effective_cost_per_acre,
         farmer_budget_bdt=request.budget_bdt,
         budget_status=budget_status,
         budget_gap_bdt=budget_gap,
         affordable_area_acres=affordable_area,
         source_ids=source_ids,
         assumptions=[
-            "The current complete production-cost baseline is the additive total.",
-            "Supporting fertilizer cost rows are shown for inspection and are not added twice.",
-            (
-                "No contingency is added because the structured baseline already "
-                "represents total cost."
-            ),
+            "Eight editable cost categories deterministically allocate the sourced total.",
+            "The default category shares are configurable policy values and sum to 100%.",
+            "Reference total and supporting source rows are shown but are not added twice.",
+            "Farmer-edited costs, yield, and selling price are recalculated only by backend code.",
         ],
     )
 

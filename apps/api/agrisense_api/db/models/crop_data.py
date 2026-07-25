@@ -102,6 +102,31 @@ class CropRequirement(ProvenanceMixin, Base):
     unit: Mapped[str | None] = mapped_column(sa.String(80))
 
 
+class CropSoilRequirement(ProvenanceMixin, Base):
+    """Source-traceable soil suitability used by deterministic ranking."""
+
+    __tablename__ = "crop_soil_requirements"
+
+    soil_requirement_id: Mapped[str] = mapped_column(sa.String(160), primary_key=True)
+    crop_id: Mapped[str] = mapped_column(
+        sa.String(100),
+        sa.ForeignKey("crop_master.crop_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    crop: Mapped[str] = mapped_column(sa.String(120), nullable=False)
+    season: Mapped[str | None] = mapped_column(sa.String(100))
+    soil_texture_class: Mapped[str] = mapped_column(sa.String(100), nullable=False)
+    preferred_soil_types: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    acceptable_soil_types: Mapped[str | None] = mapped_column(sa.Text)
+    avoid_soil_conditions: Mapped[str | None] = mapped_column(sa.Text)
+    drainage_requirement: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    land_type: Mapped[str | None] = mapped_column(sa.String(160))
+    ph_min: Mapped[Decimal | None] = mapped_column(sa.Numeric(18, 6))
+    ph_max: Mapped[Decimal | None] = mapped_column(sa.Numeric(18, 6))
+    unit: Mapped[str | None] = mapped_column(sa.String(80))
+
+
 class CropCalendarEntry(ProvenanceMixin, Base):
     __tablename__ = "crop_calendar"
 
@@ -291,6 +316,7 @@ StructuredCropModel = (
     CropSource
     | CropMaster
     | CropRequirement
+    | CropSoilRequirement
     | CropCalendarEntry
     | FertilizerScheduleEntry
     | IrrigationScheduleEntry

@@ -217,10 +217,10 @@ class Tier0Workflow:
             DeterministicEngineError,
             TimeoutError,
         ) as exc:
-            await self._repository.flush_steps()
+            await self._repository.rollback()
             return await self._fail(initial_state or {}, exc)
         except Exception:
-            await self._repository.flush_steps()
+            await self._repository.rollback()
             return await self._fail(
                 initial_state or {},
                 AgentServiceError(
@@ -616,15 +616,17 @@ class Tier0Workflow:
     async def _retrieve_evidence(self, state: AgriSenseState) -> NodeResult:
         intake = FarmerIntake.model_validate(state["intake"])
         query = (
-            f"Crop suitability and seasonal guidance for {intake.target_season}; "
-            f"soil {intake.soil_type}; water {intake.water_availability}."
+            f"Crop suitability cultivation {intake.target_season} season Bangladesh "
+            f"{intake.location or ''}; soil type {intake.soil_type}; "
+            f"water availability {intake.water_availability}; "
+            "recommended varieties fertilizer irrigation practices yield."
         )
 
         async def operation() -> NodeResult:
             evidence = await self._call_tool(
                 "neon_pgvector_retrieval",
-                {"crop_id": None, "top_k": 5},
-                lambda: self._services.retrieve_evidence(query=query, top_k=5),
+                {"crop_id": None, "top_k": 6},
+                lambda: self._services.retrieve_evidence(query=query, top_k=6),
             )
             confident = (
                 bool(evidence)
@@ -804,11 +806,11 @@ class Tier0Workflow:
         async def operation() -> NodeResult:
             evidence = await self._call_tool(
                 "neon_pgvector_crop_retrieval",
-                {"crop_id": crop_id, "top_k": 5},
+                {"crop_id": crop_id, "top_k": 8},
                 lambda: self._services.retrieve_evidence(
                     query=query,
                     crop_id=crop_id,
-                    top_k=5,
+                    top_k=8,
                 ),
             )
             return {
@@ -931,6 +933,7 @@ class Tier0Workflow:
                 *state.get("selected_crop_evidence", []),
             ]
         ]
+        evidence = _dedupe_evidence(evidence)
 
         async def operation() -> NodeResult:
             model_warning: str | None = None
@@ -1443,10 +1446,7 @@ def _apply_positive_season(
 
 
 def _reply_to_field(value: object) -> RequiredIntakeField | None:
-    return cast(
-        RequiredIntakeField | None,
-        value if value in REQUIRED_INTAKE_FIELDS else None,
-    )
+    return value if value in REQUIRED_INTAKE_FIELDS else None
 
 
 def _merge_constrained_reply(
@@ -1500,7 +1500,7 @@ def _intake_prompt(
         "Return farm size as a numeric value with its separate unit. "
         f"{reply_context}"
         f"Language: {language}. Already confirmed JSON must not be changed: "
-        f"{json.dumps(confirmed, ensure_ascii=True)}. "
+        f"{json.dumps(confirmed, ensure_ascii=False)}. "
         f"Farmer message: {message}"
     )
 
@@ -1511,14 +1511,16 @@ def _deterministic_fallback_explanation(
     finance: FinancialProjectionResult,
 ) -> FinalExplanation:
     weather = WeatherObservation.model_validate(state["weather_observation"])
+    planting_window_start = _format_month_day(calendar.planting_window_start)
+    planting_window_end = _format_month_day(calendar.planting_window_end)
     return FinalExplanation(
         message=(
             f"{calendar.crop} is selected using the supported planting window "
-            f"{calendar.planting_window_start} to {calendar.planting_window_end}. "
+            f"{planting_window_start} to {planting_window_end}. "
             f"The {weather.data_origin.value} weather result used {weather.temperature_c} °C and "
             f"{weather.forecast_precipitation_mm} mm precipitation. "
-            f"Structured calculations estimate BDT {finance.total_cost_bdt} total cost, "
-            f"BDT {finance.net_profit_bdt} net profit, and "
+            f"Structured calculations estimate BDT {finance.total_cost_bdt:,.2f} total cost, "
+            f"BDT {finance.net_profit_bdt:,.2f} net profit, and "
             f"{finance.roi_percent}% ROI."
         ),
         highlights=[
@@ -1530,12 +1532,20 @@ def _deterministic_fallback_explanation(
                     "window and relative timing."
                 )
             ),
-            (f"Break-even price is BDT {finance.break_even_price_bdt_per_kg} per kg."),
+            (f"Break-even price is BDT {finance.break_even_price_bdt_per_kg:,.2f} per kg."),
             "All scores, dates, and money values come from deterministic services.",
         ],
         citation_ids=[],
         evidence_warning=None,
     )
+
+
+def _format_month_day(value: str) -> str:
+    try:
+        parsed = datetime.strptime(value, "%m-%d")
+    except ValueError:
+        return value
+    return f"{parsed.strftime('%B')} {parsed.day}"
 
 
 def _explanation_prompt(
@@ -1545,31 +1555,57 @@ def _explanation_prompt(
     finance: FinancialProjectionResult,
     evidence: list[RagRetrievalResult],
 ) -> str:
+    selected_crop_id = state["selected_crop_id"]
+    selected_crop = next(
+        (
+            crop.model_dump(mode="json")
+            for crop in ranking.ranked_crops
+            if crop.crop_id == selected_crop_id
+        ),
+        {"crop_id": selected_crop_id},
+    )
     immutable = {
-        "selected_crop_id": state["selected_crop_id"],
+        "selected_crop_id": selected_crop_id,
         "weather": state["weather_observation"],
-        "ranking": ranking.model_dump(mode="json"),
+        "selected_crop": selected_crop,
         "calendar": calendar.model_dump(mode="json"),
         "finance": finance.model_dump(mode="json"),
         "evidence": [
             {
                 "chunk_id": item.chunk_id,
                 "source_ids": item.source_ids,
-                "content": item.content,
+                "content": item.content[:600],
                 "source_title": item.source_title,
                 "organization": item.organization,
+                "similarity_score": round(item.similarity_score, 3),
             }
-            for item in evidence
+            for item in _dedupe_evidence(evidence)
         ],
         "evidence_confident": state.get("rag_confident", False),
     }
     return (
-        "Write a concise farmer-friendly explanation from the immutable JSON facts below. "
+        "Write a concise farmer-friendly explanation from the immutable JSON facts below. "  # noqa: S608 -- model prompt, not SQL
         "Do not calculate, modify, infer, or replace any numeric value, crop score, date, "
-        "or source ID. Cite only supplied source IDs. If evidence_confident is false, "
-        "state that agronomic evidence needs review. Return only the requested JSON schema. "
-        f"FACTS={json.dumps(immutable, ensure_ascii=True)}"
+        "or source ID. Cite only supplied chunk_id values from evidence in citation_ids. "
+        "Present dates in human-readable month-name format and every BDT amount with comma "
+        "grouping and exactly two decimal places; this is display formatting only. "
+        "If evidence_confident is false, state that agronomic evidence needs review. "
+        "Keep the message under 400 words and highlights to 3 items. "
+        "Return only the requested JSON schema. "
+        + "FACTS="
+        + json.dumps(immutable, ensure_ascii=False)
     )
+
+
+def _dedupe_evidence(evidence: list[RagRetrievalResult]) -> list[RagRetrievalResult]:
+    deduped: list[RagRetrievalResult] = []
+    seen: set[str] = set()
+    for item in evidence:
+        if item.chunk_id in seen:
+            continue
+        seen.add(item.chunk_id)
+        deduped.append(item)
+    return deduped
 
 
 def _model_or_list_dump(value: Any) -> Any:

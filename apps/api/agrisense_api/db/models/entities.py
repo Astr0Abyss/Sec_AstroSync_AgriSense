@@ -917,3 +917,55 @@ class PaymentTransaction(Base):
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP_TZ, nullable=False, server_default=NOW, onupdate=sa.func.now()
     )
+
+
+class AdvancedPaymentIntent(Base):
+    __tablename__ = "advanced_payment_intents"
+    __table_args__ = (
+        sa.UniqueConstraint("idempotency_key", name="uq_advanced_payment_intents_idempotency"),
+        sa.UniqueConstraint("external_transaction_id", name="uq_advanced_payment_intents_external"),
+        sa.CheckConstraint(
+            "action IN ('finance_scenario', 'pest_risk')", name="advanced_payment_action"
+        ),
+        sa.CheckConstraint(
+            "status IN ('otp_pending', 'verifying', 'succeeded', 'failed', "
+            "'debit_unknown', 'expired')",
+            name="advanced_payment_status",
+        ),
+        sa.CheckConstraint("amount_bdt = 2.00", name="advanced_payment_amount"),
+        sa.Index("ix_advanced_payment_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(UUID_TYPE, primary_key=True, server_default=NEW_UUID)
+    user_id: Mapped[UUID] = mapped_column(
+        UUID_TYPE, sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    farm_id: Mapped[UUID] = mapped_column(
+        UUID_TYPE, sa.ForeignKey("farms.id", ondelete="RESTRICT"), nullable=False
+    )
+    action: Mapped[str] = mapped_column(sa.String(32), nullable=False)
+    status: Mapped[str] = mapped_column(
+        sa.String(24), nullable=False, server_default=sa.text("'otp_pending'")
+    )
+    amount_bdt: Mapped[Decimal] = mapped_column(
+        sa.Numeric(16, 2), nullable=False, server_default=sa.text("2.00")
+    )
+    currency: Mapped[str] = mapped_column(
+        sa.String(3), nullable=False, server_default=sa.text("'BDT'")
+    )
+    idempotency_key: Mapped[str] = mapped_column(sa.String(255), nullable=False)
+    external_transaction_id: Mapped[str] = mapped_column(sa.String(64), nullable=False)
+    otp_reference: Mapped[str] = mapped_column(sa.String(255), nullable=False)
+    request_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    result_payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=EMPTY_OBJECT
+    )
+    receipt: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=EMPTY_OBJECT
+    )
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP_TZ)
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP_TZ, nullable=False, server_default=NOW)
+    updated_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP_TZ, nullable=False, server_default=NOW, onupdate=sa.func.now()
+    )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -17,7 +18,7 @@ from agrisense_api.agent.context import (
     InMemoryConversationContextRepository,
 )
 from agrisense_api.agent.model_routing import ModelRouter
-from agrisense_api.agent.workflow import stream_workflow
+from agrisense_api.agent.workflow import _intake_prompt, stream_workflow
 from agrisense_api.api.routes.agent import (
     get_agent_services,
     get_context_repository,
@@ -421,12 +422,68 @@ async def test_crop_selection_interrupt_resume_checkpoint_and_full_backend_flow(
         "calendar",
         "finance",
     ]
+    assert services.rag_requests[0]["top_k"] == 6
+    assert services.rag_requests[0]["crop_id"] is None
+    assert "Rabi season Bangladesh Rangpur" in services.rag_requests[0]["query"]
+    assert (
+        "recommended varieties fertilizer irrigation practices yield"
+        in (services.rag_requests[0]["query"])
+    )
+    assert services.rag_requests[1]["top_k"] == 8
+    assert services.rag_requests[1]["crop_id"] == selected_crop_id
     assert len(context.waiting_states) == 1
     assert len(context.completed_states) == 1
     assert trace["steps"]
     assert any(step["step_type"] == "calculation" for step in trace["steps"])
     assert all(step["status"] == "completed" for step in trace["steps"])
     assert len(repository.runs) == 1
+
+
+async def test_model_prompts_preserve_unicode_and_bound_final_evidence() -> None:
+    bengali_evidence = "বাংলা কৃষি প্রমাণ। " * 80
+    services = Tier0TestServices(
+        rag_content=bengali_evidence,
+        duplicate_rag=True,
+    )
+    primary = ScriptedModelProvider("primary")
+    async with _agent_client(services=services, primary=primary) as (client, _, _, _):
+        conversation_id = _conversation_id(client)
+        run_id, _, _ = await _create_and_stream(
+            client,
+            _complete_payload(conversation_id),
+        )
+        waiting = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+        selected_crop_id = waiting["safe_output"]["crops"][0]["crop_id"]
+        selection = await client.post(
+            f"/api/v1/conversations/{conversation_id}/select-crop",
+            json={"crop_id": selected_crop_id},
+        )
+        assert selection.status_code == 202
+        await client.get(f"/api/v1/agent/runs/{run_id}/events")
+        final = (await client.get(f"/api/v1/agent/runs/{run_id}")).json()
+
+    schema_name, final_prompt = primary.prompts[-1]
+    assert schema_name == "FinalExplanation"
+    assert "বাংলা কৃষি প্রমাণ" in final_prompt
+    facts = json.loads(final_prompt.partition("FACTS=")[2])
+    assert "ranking" not in facts
+    assert facts["selected_crop"]["crop_id"] == selected_crop_id
+    assert len({item["chunk_id"] for item in facts["evidence"]}) == len(facts["evidence"])
+    assert all(len(item["content"]) <= 600 for item in facts["evidence"])
+    citations = final["safe_output"]["citations"]
+    assert len({item["chunk_id"] for item in citations}) == len(citations)
+
+
+def test_intake_prompt_preserves_confirmed_bengali_text() -> None:
+    prompt = _intake_prompt(
+        "আমার জমির জন্য ফসল বলুন",
+        FarmerIntake(location="ময়মনসিংহ"),
+        "bn",
+        reply_to_field=None,
+    )
+
+    assert "ময়মনসিংহ" in prompt
+    assert "\\u09ae" not in prompt
 
 
 async def test_selection_recalculates_from_stored_inputs_and_preserves_planting_window() -> None:
@@ -460,9 +517,13 @@ async def test_selection_recalculates_from_stored_inputs_and_preserves_planting_
     }
     assert final["status"] == "completed"
     assert final["safe_output"]["season_plan"]["normalized_area_acres"] == "1.25"
-    assert final["safe_output"]["season_plan"]["planning_basis"] == ("structured_planting_window")
-    assert final["safe_output"]["season_plan"]["planting_date"] is None
-    assert final["safe_output"]["season_plan"]["harvest_date"] is None
+    assert final["safe_output"]["season_plan"]["planning_basis"] == "next_structured_window"
+    assert final["safe_output"]["season_plan"]["planting_date"] is not None
+    assert final["safe_output"]["season_plan"]["harvest_date"] is not None
+    assert all(
+        activity["scheduled_date"] is not None
+        for activity in final["safe_output"]["season_plan"]["activities"]
+    )
     assert final["safe_output"]["finance"]["normalized_area_acres"] == "1.25"
     assert final["safe_output"]["finance"]["farmer_budget_bdt"] == "1300"
     assert final["safe_output"]["finance"]["budget_gap_bdt"] == "0"
@@ -733,6 +794,8 @@ async def test_final_openai_outage_preserves_verified_plan() -> None:
     assert final["safe_output"]["selected_crop_id"] == selected_crop_id
     assert final["safe_output"]["season_plan"]["activities"]
     assert DecimalString(final["safe_output"]["finance"]["total_cost_bdt"]) > 0
+    assert "November 1 to December 15" in final["safe_output"]["message"]
+    assert re.search(r"BDT \d{1,3}(?:,\d{3})*\.\d{2}", final["safe_output"]["message"])
     assert "OpenAI explanation was unavailable" in (final["safe_output"]["evidence_warning"])
     assert primary.calls == ["FinalExplanation"]
     assert fallback.calls == ["FinalExplanation"]

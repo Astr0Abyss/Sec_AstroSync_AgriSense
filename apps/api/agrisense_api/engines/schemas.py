@@ -40,6 +40,8 @@ class WeatherObservation(APIModel):
     max_daily_rain_mm: Decimal = Field(ge=0)
     max_wind_kph: Decimal = Field(ge=0)
     is_stale: bool = False
+    provider: str = "Open-Meteo"
+    attribution: str = "Weather data by Open-Meteo.com"
     data_origin: DataOrigin = DataOrigin.ESTIMATED
 
 
@@ -66,6 +68,18 @@ class FinanceRequest(APIModel):
     farm_size: Decimal = Field(gt=0)
     farm_size_unit: AreaUnit
     budget_bdt: Decimal | None = Field(default=None, ge=0)
+    cost_overrides_bdt_per_acre: dict[str, Decimal] = Field(default_factory=dict)
+    expected_yield_kg_per_acre: Decimal | None = Field(default=None, gt=0)
+    selling_price_bdt_per_kg: Decimal | None = Field(default=None, gt=0)
+
+    @field_validator("cost_overrides_bdt_per_acre")
+    @classmethod
+    def validate_cost_overrides(cls, value: dict[str, Decimal]) -> dict[str, Decimal]:
+        if len(value) > 8:
+            raise ValueError("at most eight cost overrides are supported")
+        if any(amount < 0 for amount in value.values()):
+            raise ValueError("cost overrides cannot be negative")
+        return value
 
 
 class BudgetStatus(StrEnum):

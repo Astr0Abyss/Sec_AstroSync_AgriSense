@@ -7,7 +7,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "AgriSense AI — Tier 0",
+    default: "AgriSense AI",
     template: "%s · AgriSense AI",
   },
   description:

@@ -6,7 +6,7 @@ export default function NotFound() {
       <span aria-hidden="true">404</span>
       <p className="eyebrow">Page not found</p>
       <h1>This farm view does not exist.</h1>
-      <p>Return to the Tier 0 workspace and continue from a known step.</p>
+      <p>Return to the farmer workspace and continue from a known step.</p>
       <Link className="primary-button" href="/">
         Back to overview
       </Link>

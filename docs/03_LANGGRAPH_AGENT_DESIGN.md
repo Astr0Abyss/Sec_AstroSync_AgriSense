@@ -119,7 +119,8 @@ flowchart TD
 
 ### `retrieve_evidence`
 
-- Build query from crop/season/soil/water/task.
+- Build the initial query from Bangladesh location, season, soil, water, and
+  cultivation topics; retrieve a bounded six-chunk candidate window.
 - Apply metadata filters.
 - Retrieve candidate chunks and produce a trace record.
 - Compare the highest similarity with `RAG_MIN_SIMILARITY`.
@@ -161,9 +162,14 @@ flowchart TD
 
 - The configured OpenAI final model converts immutable structured results
   into farmer-friendly language.
-- Must cite source IDs and mention relevant weather/calculations.
+- A crop-specific retrieval refresh requests at most eight chunks after
+  selection. The final model prompt receives only the selected crop, deduped
+  evidence capped at 600 characters per chunk, weather, calendar, and finance.
+- Must cite supplied evidence chunk IDs and mention relevant
+  weather/calculations.
 - The prompt explicitly forbids calculation or modification of scores, money,
-  quantities, dates, and source IDs.
+  quantities, dates, chunk IDs, and source IDs. JSON prompt context preserves
+  farmer-language Unicode rather than ASCII-escaping Bengali text.
 - If OpenAI is unavailable here, the graph returns the complete verified
   results with concise deterministic wording and a visible warning.
 

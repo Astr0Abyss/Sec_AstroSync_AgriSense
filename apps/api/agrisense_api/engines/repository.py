@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agrisense_api.db.models.crop_data import (
@@ -12,6 +12,7 @@ from agrisense_api.db.models.crop_data import (
     CropFinancialBaseline,
     CropMaster,
     CropRequirement,
+    CropSoilRequirement,
     ExpectedYield,
     FertilizerScheduleEntry,
     IrrigationScheduleEntry,
@@ -26,6 +27,7 @@ from agrisense_api.engines.records import (
     IrrigationRecord,
     PriceRecord,
     RequirementRecord,
+    SoilRequirementRecord,
     YieldRecord,
 )
 
@@ -48,8 +50,22 @@ class SqlAlchemyCropDataRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        self._bundle_cache: dict[str, CropBundle] = {}
+        self._all_active_loaded = False
+        self._soil_requirements_table_available: bool | None = None
+
+    async def _has_soil_requirements_table(self) -> bool:
+        if self._soil_requirements_table_available is None:
+            self._soil_requirements_table_available = bool(
+                await self._session.scalar(
+                    text("SELECT to_regclass('public.crop_soil_requirements') IS NOT NULL")
+                )
+            )
+        return self._soil_requirements_table_available
 
     async def list_active_crops(self) -> list[CropBundle]:
+        if self._all_active_loaded:
+            return [self._bundle_cache[crop_id] for crop_id in sorted(self._bundle_cache)]
         masters = list(
             (
                 await self._session.scalars(
@@ -59,9 +75,16 @@ class SqlAlchemyCropDataRepository:
                 )
             ).all()
         )
-        return await self._load_bundles(masters)
+        bundles = await self._load_bundles(masters)
+        self._bundle_cache.update((bundle.crop_id, bundle) for bundle in bundles)
+        self._all_active_loaded = True
+        return bundles
 
     async def get_crop(self, crop_id: str) -> CropBundle | None:
+        if crop_id in self._bundle_cache:
+            return self._bundle_cache[crop_id]
+        if self._all_active_loaded:
+            return None
         master = await self._session.scalar(
             select(CropMaster).where(
                 CropMaster.crop_id == crop_id,
@@ -71,6 +94,7 @@ class SqlAlchemyCropDataRepository:
         if master is None:
             return None
         bundles = await self._load_bundles([master])
+        self._bundle_cache[crop_id] = bundles[0]
         return bundles[0]
 
     async def _load_bundles(self, masters: list[CropMaster]) -> list[CropBundle]:
@@ -85,6 +109,15 @@ class SqlAlchemyCropDataRepository:
                 )
             ).all()
         )
+        soil_requirements: dict[str, list[CropSoilRequirement]] = {}
+        if await self._has_soil_requirements_table():
+            soil_requirements = _group_by_crop(
+                (
+                    await self._session.scalars(
+                        select(CropSoilRequirement).where(CropSoilRequirement.crop_id.in_(crop_ids))
+                    )
+                ).all()
+            )
         costs = _group_by_crop(
             (
                 await self._session.scalars(select(CropCost).where(CropCost.crop_id.in_(crop_ids)))
@@ -140,9 +173,15 @@ class SqlAlchemyCropDataRepository:
         bundles: list[CropBundle] = []
         for master in masters:
             crop_id = master.crop_id
-            yield_row = _single_or_none(yields.get(crop_id, []))
-            price_row = _single_or_none(prices.get(crop_id, []))
-            baseline_row = _single_or_none(baselines.get(crop_id, []))
+            yield_row = _single_or_none(
+                sorted(yields.get(crop_id, []), key=lambda row: row.yield_id)
+            )
+            price_row = _single_or_none(
+                sorted(prices.get(crop_id, []), key=lambda row: row.price_id)
+            )
+            baseline_row = _single_or_none(
+                sorted(baselines.get(crop_id, []), key=lambda row: row.projection_id)
+            )
             bundles.append(
                 CropBundle(
                     crop_id=crop_id,
@@ -166,6 +205,24 @@ class SqlAlchemyCropDataRepository:
                         for row in sorted(
                             requirements.get(crop_id, []),
                             key=lambda item: item.requirement_id,
+                        )
+                    ),
+                    soil_requirements=tuple(
+                        SoilRequirementRecord(
+                            soil_texture_class=row.soil_texture_class,
+                            preferred_soil_types=row.preferred_soil_types,
+                            acceptable_soil_types=row.acceptable_soil_types,
+                            avoid_soil_conditions=row.avoid_soil_conditions,
+                            drainage_requirement=row.drainage_requirement,
+                            land_type=row.land_type,
+                            ph_min=row.ph_min,
+                            ph_max=row.ph_max,
+                            unit=row.unit,
+                            source_ids=_source_ids(row.source_ids),
+                        )
+                        for row in sorted(
+                            soil_requirements.get(crop_id, []),
+                            key=lambda item: item.soil_requirement_id,
                         )
                     ),
                     costs=tuple(

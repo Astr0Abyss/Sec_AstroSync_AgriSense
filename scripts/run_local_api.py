@@ -1,4 +1,4 @@
-"""Run the local API with the Windows event loop required by psycopg async."""
+"""Run the local FastAPI server with psycopg-compatible Windows asyncio."""
 
 from __future__ import annotations
 
@@ -7,20 +7,25 @@ import sys
 from pathlib import Path
 
 import uvicorn
-from dotenv import load_dotenv
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "apps" / "api"))
 
-if sys.platform == "win32":
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-sys.path.insert(0, str(REPOSITORY_ROOT / "apps" / "api"))
-load_dotenv(REPOSITORY_ROOT / ".env.local", override=True)
+def main() -> None:
+    config = uvicorn.Config(
+        "agrisense_api.main:app",
+        host="127.0.0.1",
+        port=3001,
+        log_level="info",
+    )
+    server = uvicorn.Server(config)
+    if sys.platform == "win32":
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(server.serve())
+        return
+    asyncio.run(server.serve())
 
-configuration = uvicorn.Config(
-    "agrisense_api.main:app",
-    host="127.0.0.1",
-    port=3001,
-)
-server = uvicorn.Server(configuration)
-asyncio.run(server.serve())
+
+if __name__ == "__main__":
+    main()

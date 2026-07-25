@@ -1,19 +1,19 @@
 # Phase 2 validated crop-data handoff
 
-This directory contains the validated, import-ready seven-crop handoff used by
-Phase 3. It was copied from the approved local handoff at
-`X:\Hackathon\AgriSense_Crop_Data_Handoff`.
+This directory contains the validated, import-ready nine-crop handoff used by
+Phase 3.
 
 Included:
 
 - relational CSV tables and the normalized JSON snapshot;
-- `rag_ready_chunks.jsonl` with 42 citation-ready chunks;
+- the original seven-crop `rag_ready_chunks.jsonl` with 42 citation-ready chunks;
 - validation report and workbook;
 - the Phase 3 implementation handoff.
 
-The validator passed in the approved source directory before this copy:
-seven crops, 149 core structured records, 27 source-manifest records, 12
-validation-issue records, and 42 unique RAG chunks.
+The repository loader verifies nine crops, 192 core structured records, 42
+source-manifest records, 12 validation-issue records, and 42 legacy RAG chunks.
+Jute and Sesame require separately validated vector evidence before the UI
+offers them as selectable Neon-backed crops.
 
 The original files under the handoff's `sources/` directory are deliberately
 not copied here. Their manifest contains `link_only`, `team_internal`, and

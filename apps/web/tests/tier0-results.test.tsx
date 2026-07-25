@@ -46,9 +46,10 @@ describe("Tier 0 backend result views", () => {
       </>,
     );
 
-    expect(screen.getAllByText("2026-11-08")).not.toHaveLength(0);
-    expect(screen.getByText("2027-02-20", { exact: false })).toBeVisible();
-    expect(screen.getByText("BDT 50,000")).toBeVisible();
+    expect(screen.getAllByText("Nov 8, 2026")).not.toHaveLength(0);
+    expect(screen.getByText("Feb 20, 2027", { exact: false })).toBeVisible();
+    expect(screen.getByText("BDT 50,000.00")).toBeVisible();
+    expect(screen.getByText("116.00%")).toBeVisible();
     expect(
       screen.getByText("No missing structured numeric values were substituted."),
     ).toBeVisible();
@@ -82,7 +83,7 @@ describe("Tier 0 backend result views", () => {
     const potatoCard = screen.getByRole("heading", { name: "Potato" }).closest("article");
     expect(potatoCard).not.toBeNull();
     expect(within(potatoCard!).getByText("OVER_BUDGET")).toBeVisible();
-    expect(within(potatoCard!).getByText("BDT 25,000")).toBeVisible();
+    expect(within(potatoCard!).getByText("BDT 25,000.00")).toBeVisible();
     expect(within(potatoCard!).getByText("0.75 acres")).toBeVisible();
     expect(within(potatoCard!).getByRole("button", { name: "Over budget" })).toBeDisabled();
   });
@@ -104,8 +105,8 @@ describe("Tier 0 backend result views", () => {
       />,
     );
 
-    expect(screen.getByText("Structured planting window")).toBeVisible();
-    expect(screen.getByText("11-01 → 11-30")).toBeVisible();
+    expect(screen.getByText("Dated calendar from sourced planting window")).toBeVisible();
+    expect(screen.getByText("November 1 → November 30")).toBeVisible();
     expect(screen.queryByText("2027-02-20", { exact: false })).not.toBeInTheDocument();
   });
 

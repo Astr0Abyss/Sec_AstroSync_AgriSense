@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -16,6 +18,10 @@ from agrisense_api.core.middleware import RequestIDMiddleware
 from agrisense_api.db.session import DatabaseManager
 from agrisense_api.rag.embeddings import OpenAIEmbeddingProvider
 from agrisense_api.services.location import LocationSearchService
+
+if sys.platform == "win32":
+    # psycopg async requires selector-based socket readiness on Windows.
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

@@ -262,14 +262,39 @@ Only a candidate offered by the interrupted graph is accepted.
 
 ### `GET /api/v1/plans/{plan_id}`
 
-Planned. The integrated client reads the calendar and finance projection from
-the implemented completed agent-run response.
+Implemented for authenticated farmers. Ownership is enforced through the
+signed-in account's farm. The response includes the persisted crop, dated
+activities, source IDs, and deterministic financial result.
+
+### `GET /api/v1/plans`
+
+Returns the signed-in farmer's saved plan summaries in newest-first order.
+
+## Plant disease screening
+
+### `POST /api/v1/disease/screen`
+
+Authenticated multipart upload accepting one `image` field (JPG, PNG, or WEBP,
+maximum 10 MB) plus optional `plan_id` or `conversation_id`. When plan context
+is supplied, the route verifies farm ownership and compares the model's crop
+class with the saved crop. The image is decoded and inferred in memory and is
+not written to PostgreSQL or disk.
+
+The response includes the top three predictions, confidence, expected-crop
+match, safe action, uncertainty flag, model metadata, and an explicit
+non-diagnostic safety note. Low confidence or a crop mismatch requires another
+photo. No pesticide prescription is produced.
 
 ## Finance
 
-### `PATCH /api/v1/projections/{projection_id}/inputs`
+### `POST /api/v1/finance/recalculate`
 
-Recalculates deterministic output after user-edited prices/quantities.
+Implemented. Accepts the crop ID, normalized farm area, optional budget, the
+eight supported per-acre cost overrides, expected yield per acre, and selling
+price per kilogram. The backend reloads the active structured crop bundle and
+returns the canonical `FinancialProjectionResult`. Unsupported categories and
+invalid numeric values return the safe validation envelope. The browser
+performs no arithmetic.
 
 ## Sources and traces
 
@@ -282,13 +307,27 @@ Next.js `/traces/{run_id}` page uses this route directly.
 
 Planned. The integrated client reads citations from the agent-run response.
 
-## Future payment boundary
+## Bounded Tier 1 / Tier 2 routes
 
-Reserve, but do not implement until Tier 0 passes:
+All routes use the `/api/v1/advanced` prefix.
 
-- `POST /api/v1/payments/quote`
-- `POST /api/v1/payments/{id}/confirm`
-- `GET /api/v1/payments/{id}`
+- `GET /crops` returns active structured crops only when Neon also contains a
+  validated vector chunk for that crop. It is the farmer selector source.
+- `POST /scenarios/simulate` requires an authenticated farmer and returns the
+  deterministic scenario directly.
+- `POST /pest-risk` requires an authenticated farmer and returns the
+  rule-based screening result directly.
+- No advanced route requests an OTP or performs a payment.
+- `POST /language/normalize` handles supported Bangla digits and controlled
+  terms without filling missing farmer fields.
+- `GET /marketplace/offers` returns labeled seeded demo offers only.
+- `GET /capabilities` exposes implemented and deferred boundaries.
+
+## bdapps boundary
+
+bdapps OTP and CaaS are deferred and inactive. The historical payment-intent
+migration remains in the migration chain, but no application route reads or
+writes it and no debit is performed.
 
 ## Error envelope
 

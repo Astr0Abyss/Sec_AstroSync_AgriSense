@@ -49,6 +49,23 @@ def _within_month_day_window(
     return target >= lower or target <= upper
 
 
+def _default_planting_date(reference_date: date, start: str, end: str) -> date:
+    start_month, start_day = _parse_month_day(start)
+    end_month, end_day = _parse_month_day(end)
+    crosses_year = (end_month, end_day) < (start_month, start_day)
+    for start_year in (reference_date.year - 1, reference_date.year, reference_date.year + 1):
+        window_start = date(start_year, start_month, start_day)
+        window_end = date(start_year + int(crosses_year), end_month, end_day)
+        if window_start <= reference_date <= window_end:
+            return reference_date
+        if window_start > reference_date:
+            return window_start
+    raise DeterministicEngineError(
+        code=EngineErrorCode.INVALID_INPUT,
+        message="A future planting date could not be resolved.",
+    )
+
+
 def _midpoint_days(value: Decimal | None, value_max: Decimal | None) -> int:
     if value is None:
         raise DeterministicEngineError(
@@ -205,12 +222,14 @@ class DeterministicSeasonCalendarEngine:
                 message="The crop has no complete structured planting window.",
                 details={"crop_id": crop.crop_id, "season": request.season},
             )
-        harvest_offset, harvest_sources = _harvest_offset(crop)
-        harvest_date = (
-            request.planting_date + timedelta(days=harvest_offset)
-            if request.planting_date is not None
-            else None
+        farmer_confirmed_date = request.planting_date is not None
+        planting_date = request.planting_date or _default_planting_date(
+            request.weather.observed_at.date(),
+            planting_template.start_month_day,
+            planting_template.end_month_day,
         )
+        harvest_offset, harvest_sources = _harvest_offset(crop)
+        harvest_date = planting_date + timedelta(days=harvest_offset)
         risk_codes = self._weather_risk_engine.evaluate(
             WeatherRiskRequest(weather=request.weather)
         ).codes
@@ -247,15 +266,11 @@ class DeterministicSeasonCalendarEngine:
         add_activity(
             CalendarActivityType.PREPARATION,
             "Prepare land",
-            (
-                request.planting_date - timedelta(days=PREPARATION_LEAD_DAYS)
-                if request.planting_date is not None
-                else None
-            ),
+            (planting_date - timedelta(days=PREPARATION_LEAD_DAYS)),
             (
                 f"{PREPARATION_LEAD_DAYS} days before the confirmed planting date"
-                if request.planting_date is not None
-                else f"{PREPARATION_LEAD_DAYS} days before the supported planting window"
+                if farmer_confirmed_date
+                else f"{PREPARATION_LEAD_DAYS} days before the deterministic planting anchor"
             ),
             planting_template.source_ids,
             assumptions=[
@@ -266,12 +281,8 @@ class DeterministicSeasonCalendarEngine:
         add_activity(
             CalendarActivityType.PLANTING,
             planting_template.activity,
-            request.planting_date,
-            (
-                request.planting_date.isoformat()
-                if request.planting_date is not None
-                else (f"{planting_template.start_month_day} to {planting_template.end_month_day}")
-            ),
+            planting_date,
+            planting_date.isoformat(),
             planting_template.source_ids,
         )
 
@@ -301,12 +312,8 @@ class DeterministicSeasonCalendarEngine:
             add_activity(
                 CalendarActivityType.FERTILIZER,
                 f"Plan seasonal {fertilizer.fertilizer_name} applications",
-                request.planting_date,
-                (
-                    f"From {request.planting_date.isoformat()}; follow the structured method"
-                    if request.planting_date is not None
-                    else "From planting; follow the structured application method"
-                ),
+                planting_date,
+                f"From {planting_date.isoformat()}; follow the structured method",
                 fertilizer.source_ids,
                 quantity=fertilizer.value * area_acres,
                 unit="kg",
@@ -345,11 +352,7 @@ class DeterministicSeasonCalendarEngine:
                 CalendarActivityType.IRRIGATION,
                 f"Irrigation {irrigation.event_number or ''}: "
                 f"{irrigation.growth_stage or 'scheduled irrigation'}".strip(),
-                (
-                    request.planting_date + timedelta(days=offset)
-                    if request.planting_date is not None
-                    else None
-                ),
+                (planting_date + timedelta(days=offset)),
                 f"{offset} days after planting",
                 irrigation.source_ids,
                 assumptions=[
@@ -390,14 +393,12 @@ class DeterministicSeasonCalendarEngine:
             crop_id=crop.crop_id,
             crop=crop.crop,
             season=request.season,
-            planting_date=request.planting_date,
+            planting_date=planting_date,
             harvest_date=harvest_date,
             planting_window_start=planting_template.start_month_day,
             planting_window_end=planting_template.end_month_day,
             planning_basis=(
-                "confirmed_planting_date"
-                if request.planting_date is not None
-                else "structured_planting_window"
+                "confirmed_planting_date" if farmer_confirmed_date else "next_structured_window"
             ),
             normalized_area_acres=area_acres,
             activities=activities,
@@ -406,11 +407,12 @@ class DeterministicSeasonCalendarEngine:
                 "All quantities and offsets come from structured relational records.",
                 (f"The farm location '{request.location}' was confirmed before planning."),
                 (
-                    "Exact dates are shown only because the farmer supplied a planting date."
-                    if request.planting_date is not None
+                    "Exact dates use the farmer-confirmed planting date."
+                    if farmer_confirmed_date
                     else (
-                        "No planting date was supplied, so unsupported exact dates are "
-                        "replaced by the structured planting window and relative timing."
+                        "No planting date was supplied, so dates are anchored deterministically "
+                        "to the current or next sourced planting window using the weather "
+                        "observation date."
                     )
                 ),
                 "Weather flags are near-term warnings; refresh weather before each field action.",

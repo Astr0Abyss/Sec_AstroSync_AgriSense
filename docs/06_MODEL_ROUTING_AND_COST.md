@@ -31,6 +31,9 @@ similarity.
 - Set `store = false` on Responses API requests.
 - Make one bounded attempt with a 15-second model timeout.
 - Reuse one pooled HTTP client across requests.
+- Keep final context bounded to the selected crop and deduplicated evidence
+  excerpts; preserve Bengali and other farmer-language Unicode directly in
+  JSON prompt context.
 - Keep the full graph bounded to 75 seconds.
 - Fetch the trace outside the farmer-visible result critical path.
 

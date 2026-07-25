@@ -107,6 +107,71 @@ def _profitability_score(roi_percent: Decimal) -> Decimal:
     return Decimal("0")
 
 
+def _normalized_soil(value: str) -> str:
+    """Map farmer wording to controlled texture labels without inferring a value."""
+
+    normalized = " ".join(value.casefold().replace("-", " ").replace("/", " ").split())
+    aliases = (
+        ("alluvial loam", "alluvial_loam"),
+        ("sandy loam", "sandy_loam"),
+        ("silty clay", "silty_clay"),
+        ("silt loam", "silt_loam"),
+        ("silty loam", "silt_loam"),
+        ("clay loam", "clay_loam"),
+        ("light clay", "light_clay"),
+        ("organic", "organic"),
+        ("clayey", "clay"),
+        ("loamy", "loam"),
+        ("sandy", "sandy"),
+        ("clay", "clay"),
+        ("loam", "loam"),
+    )
+    for phrase, controlled in aliases:
+        if phrase in normalized:
+            return controlled
+    return normalized.replace(" ", "_")
+
+
+def _soil_types(value: str | None) -> set[str]:
+    if not value:
+        return set()
+    return {part.strip() for part in value.split(";") if part.strip()}
+
+
+def _soil_score(crop: CropBundle, soil_input: str) -> tuple[Decimal, str, set[str]]:
+    """Score only loaded structured soil records; never infer compatibility from RAG."""
+
+    normalized = _normalized_soil(soil_input)
+    if not crop.soil_requirements:
+        return (
+            Decimal("5"),
+            "No crop-specific soil record is loaded; a neutral soil score was used.",
+            set(),
+        )
+    source_ids = {source for row in crop.soil_requirements for source in row.source_ids}
+    for row in crop.soil_requirements:
+        if normalized in _soil_types(row.preferred_soil_types):
+            return (
+                Decimal("10"),
+                f"Soil input '{soil_input}' matched preferred structured soil '{normalized}'.",
+                source_ids,
+            )
+        if normalized in _soil_types(row.acceptable_soil_types):
+            return (
+                Decimal("7"),
+                f"Soil input '{soil_input}' matched acceptable structured soil '{normalized}'.",
+                source_ids,
+            )
+    return (
+        Decimal("2"),
+        (
+            f"Soil input '{soil_input}' did not match this crop's preferred or acceptable "
+            "structured soil types; local verification is needed."
+        ),
+        source_ids,
+    )
+
+
 class DeterministicCropRankingEngine:
     def __init__(
         self,
@@ -207,7 +272,7 @@ class DeterministicCropRankingEngine:
             )
 
         season_score = Decimal("20")
-        soil_score = Decimal("5")
+        soil_score, soil_assumption, soil_source_ids = _soil_score(crop, request.soil_type)
         location_score = Decimal("10")
         water_score = _water_score(
             request.water_availability,
@@ -274,6 +339,7 @@ class DeterministicCropRankingEngine:
                 *crop.master_source_ids,
                 *water_requirement.source_ids,
                 *finance.source_ids,
+                *soil_source_ids,
                 *(
                     source
                     for record in crop.requirements
@@ -289,11 +355,7 @@ class DeterministicCropRankingEngine:
                 "the current structured crop records do not provide district-specific score "
                 "differences, so eligible crops receive the same location component."
             ),
-            (
-                f"Soil input '{request.soil_type}' was confirmed, but the structured dataset "
-                "has no crop-specific soil compatibility records; every crop receives the same "
-                "neutral soil score."
-            ),
+            soil_assumption,
             "Live forecast rain informs near-term risk but is not extrapolated to seasonal supply.",
             *weather_assumptions,
         ]

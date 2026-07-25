@@ -36,6 +36,48 @@ async def test_finance_formulas_and_farm_size_scaling() -> None:
     assert sum(item.amount_bdt for item in result.line_items if item.included_in_total) == (
         result.total_cost_bdt
     )
+    assert {item.category for item in result.line_items if item.included_in_total} == {
+        "seed",
+        "fertilizer",
+        "labor",
+        "irrigation",
+        "crop_protection",
+        "machinery_land_preparation",
+        "transport",
+        "contingency",
+    }
+
+
+@pytest.mark.asyncio
+async def test_farmer_edits_recalculate_all_finance_outputs_in_backend() -> None:
+    engine = DeterministicFinancialEngine(InMemoryCropDataRepository([crop_bundle("wheat")]))
+    result = await engine.calculate(
+        FinanceRequest(
+            crop_id="wheat",
+            farm_size=Decimal("2"),
+            farm_size_unit=AreaUnit.ACRE,
+            budget_bdt=Decimal("5000"),
+            cost_overrides_bdt_per_acre={
+                "seed": Decimal("200"),
+                "fertilizer": Decimal("300"),
+                "labor": Decimal("400"),
+                "irrigation": Decimal("100"),
+                "crop_protection": Decimal("100"),
+                "machinery_land_preparation": Decimal("200"),
+                "transport": Decimal("100"),
+                "contingency": Decimal("100"),
+            },
+            expected_yield_kg_per_acre=Decimal("150"),
+            selling_price_bdt_per_kg=Decimal("25"),
+        )
+    )
+
+    assert result.cost_per_acre_bdt == Decimal("1500")
+    assert result.total_cost_bdt == Decimal("3000")
+    assert result.expected_production_kg == Decimal("300")
+    assert result.revenue_bdt == Decimal("7500")
+    assert result.net_profit_bdt == Decimal("4500")
+    assert result.roi_percent == Decimal("150")
 
 
 @pytest.mark.asyncio

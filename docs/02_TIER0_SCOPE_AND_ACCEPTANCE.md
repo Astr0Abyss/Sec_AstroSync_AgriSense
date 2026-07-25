@@ -55,6 +55,9 @@ Acceptance:
 
 - Farmer selects one recommended crop.
 - A dated calendar is produced from land preparation to harvest.
+- If the farmer omits a planting date, the engine anchors dates to the current
+  or next sourced planting window using the weather observation date and
+  exposes that deterministic assumption.
 - Includes sowing, fertilizer, irrigation, weed/pest checkpoints, and harvest.
 - Dates are deterministic offsets anchored to a chosen sowing window.
 - Weather constraints can alter timing where a clear rule exists.
@@ -69,6 +72,8 @@ Acceptance:
 - Calculates expected yield, revenue, net profit, ROI, and break-even.
 - Unit tests verify formulas.
 - Recalculates when farm size or prices change.
+- Browser edits are sent to deterministic backend code; the browser never
+  calculates totals, ROI, or break-even values.
 
 ## 6. Explainability
 

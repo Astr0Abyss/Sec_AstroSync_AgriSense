@@ -375,7 +375,7 @@ class SqlConversationContextRepository:
             weather_snapshot_id=snapshot.id,
             crop_code=calendar.crop_id,
             crop_name=calendar.crop,
-            status="draft",
+            status="active",
             sowing_window_start=sowing_window_start,
             sowing_window_end=sowing_window_end,
             chosen_sowing_date=calendar.planting_date,
@@ -401,6 +401,7 @@ class SqlConversationContextRepository:
                     weather_constraints={
                         "affected": activity.weather_affected,
                         "risk_codes": [code.value for code in activity.weather_risk_codes],
+                        "timing_window": activity.timing_window,
                     },
                     source_chunk_ids=activity.source_ids,
                     status="planned",

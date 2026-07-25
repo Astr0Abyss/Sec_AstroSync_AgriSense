@@ -18,6 +18,7 @@ from agrisense_api.db.models.crop_data import (
     CropFinancialBaseline,
     CropMaster,
     CropRequirement,
+    CropSoilRequirement,
     CropSource,
     CropValidationIssue,
     ExpectedYield,
@@ -31,6 +32,7 @@ from agrisense_api.rag.schemas import RagChunkInput
 CORE_STRUCTURED_TABLES = {
     "crop_master",
     "crop_requirements",
+    "crop_soil_requirements",
     "crop_calendar",
     "fertilizer_schedule",
     "irrigation_schedule",
@@ -80,6 +82,14 @@ TABLE_SPECS: tuple[TableLoadSpec, ...] = (
         CropRequirement,
         "requirement_id",
         decimal_fields=frozenset({"value", "value_min", "value_max"}),
+        integer_fields=frozenset({"source_year"}),
+    ),
+    TableLoadSpec(
+        "crop_soil_requirements.csv",
+        "crop_soil_requirements",
+        CropSoilRequirement,
+        "soil_requirement_id",
+        decimal_fields=frozenset({"ph_min", "ph_max"}),
         integer_fields=frozenset({"source_year"}),
     ),
     TableLoadSpec(

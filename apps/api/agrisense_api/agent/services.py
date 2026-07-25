@@ -250,6 +250,8 @@ def weather_observation(result: WeatherResult) -> WeatherObservation:
         max_daily_rain_mm=Decimal(str(max(rain_values))),
         max_wind_kph=Decimal(str(max(wind_values))),
         is_stale=result.is_stale,
+        provider=result.provider_meta.provider,
+        attribution=result.attribution,
         data_origin=result.data_origin,
     )
 

@@ -35,7 +35,7 @@ from agrisense_api.schemas.agent import (
     ProgressEventType,
     TraceStepView,
 )
-from agrisense_api.schemas.intake import REQUIRED_INTAKE_FIELDS, RequiredIntakeField
+from agrisense_api.schemas.intake import REQUIRED_INTAKE_FIELDS
 from agrisense_api.services.location import LocationSearchService
 from agrisense_api.tracing.repository import (
     RunTraceRecord,
@@ -87,7 +87,7 @@ AgentServicesDependency = Annotated[AgentServices, Depends(get_agent_services)]
 
 
 def get_model_router(request: Request) -> ModelRouter:
-    return request.app.state.model_router
+    return cast(ModelRouter, request.app.state.model_router)
 
 
 ModelRouterDependency = Annotated[ModelRouter, Depends(get_model_router)]
@@ -339,7 +339,7 @@ def _initial_state(run: RunTraceRecord) -> AgriSenseState:
     }
     reply_to_field = safe_input.get("reply_to_field")
     if isinstance(reply_to_field, str) and reply_to_field in REQUIRED_INTAKE_FIELDS:
-        state["reply_to_field"] = cast(RequiredIntakeField, reply_to_field)
+        state["reply_to_field"] = reply_to_field
     confirmed = safe_input.get("confirmed_location")
     if isinstance(confirmed, dict):
         state["confirmed_location"] = confirmed

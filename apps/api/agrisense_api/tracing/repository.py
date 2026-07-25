@@ -125,6 +125,8 @@ class TraceRepository(Protocol):
 
     async def flush_steps(self) -> None: ...
 
+    async def rollback(self) -> None: ...
+
     async def list_steps(self, run_id: UUID) -> list[StepTraceRecord]: ...
 
 
@@ -377,6 +379,10 @@ class SqlTraceRepository:
 
     async def flush_steps(self) -> None:
         await self._session.commit()
+
+    async def rollback(self) -> None:
+        await self._session.rollback()
+        self._pending_steps.clear()
 
     async def list_steps(self, run_id: UUID) -> list[StepTraceRecord]:
         result = await self._session.scalars(

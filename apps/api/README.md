@@ -197,6 +197,9 @@ transparent neutral component until sourced relational records are added.
 The season-calendar engine uses structured planting windows, maturity ranges,
 fertilizer totals, and irrigation offsets. The preparation lead time and
 season-total fertilizer planning anchor are explicit deterministic assumptions.
+When the farmer omits the optional planting date, the engine uses the weather
+observation date to select the current or next sourced planting window and
+returns a complete dated plan.
 All four engines are wired into the LangGraph backend. Recommendation,
 weather-snapshot, season-plan/activity, finance, active-conversation, and trace
 records are persisted after a successful resumed run. Reusable memory facts

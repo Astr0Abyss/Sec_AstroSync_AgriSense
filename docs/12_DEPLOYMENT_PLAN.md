@@ -2,14 +2,27 @@
 
 ## Current production status
 
-Deployed and live-journey verified on 24 July 2026:
+Updated on 25 July 2026. Service health, readiness, authenticated-route
+protection, frontend rendering, and production build output were verified.
+The user will perform the requested signed-in CropCare field-image journey:
 
 - Frontend: https://agrisense-ai-tier0.vercel.app
+- Vercel deployment: `dpl_G6FkSKcEDEuYhFV7U2hMNYzqhSZN` (`READY`)
 - Backend: https://sec-agrisense.duckdns.org
+- Active backend release:
+  `/opt/iut-agent/releases/20260725-052207-plan-dates`
 - FastAPI service: `iut-agent-api` (active and enabled)
 - Temporary service: `iut-test-api` (retained, stopped, disabled)
 - Alembic: `20260724_0002`
 - Nginx: HTTPS proxy to loopback port 3001 with SSE buffering disabled
+- CropCare disease screening: deployed at `POST /api/v1/disease/screen`
+- Saved plan retrieval: deployed at `GET /api/v1/plans` and
+  `GET /api/v1/plans/{plan_id}`
+- SSE recovery: missing optional soil-table data uses the documented neutral
+  fallback; failed transactions roll back before failure persistence; browser
+  reconnect polling is bounded and Start over remains available.
+- Saved-plan dates: exact dates use either the farmer-confirmed planting date
+  or the labeled deterministic current/next sourced-window anchor.
 
 ## Frontend
 
