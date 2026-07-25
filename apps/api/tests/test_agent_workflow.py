@@ -18,7 +18,11 @@ from agrisense_api.agent.context import (
     InMemoryConversationContextRepository,
 )
 from agrisense_api.agent.model_routing import ModelRouter
-from agrisense_api.agent.workflow import _intake_prompt, stream_workflow
+from agrisense_api.agent.workflow import (
+    _format_farmer_explanation,
+    _intake_prompt,
+    stream_workflow,
+)
 from agrisense_api.api.routes.agent import (
     get_agent_services,
     get_context_repository,
@@ -484,6 +488,49 @@ def test_intake_prompt_preserves_confirmed_bengali_text() -> None:
 
     assert "ময়মনসিংহ" in prompt
     assert "\\u09ae" not in prompt
+
+
+def test_final_explanation_formats_values_dates_and_sections() -> None:
+    message = (
+        "Potato is the selected crop for 1 acre in Gazipur, with a suitability score "
+        "of 85.5. The plan is within the budget, with estimated cost 142792.200000 BDT, "
+        "expected yield 9356.700000 kg, and estimated profit 34985.100000000000 BDT. "
+        "Current weather is 33.4°C, with forecast precipitation of 47.1 mm. "
+        "Planting is planned within 10-15 to 12-07. Harvest is planned 105 days after planting."
+    )
+
+    result = _format_farmer_explanation(message)
+
+    assert "suitability score of 85.50" in result
+    assert "142,792.20 BDT" in result
+    assert "9,356.70 kg" in result
+    assert "34,985.10 BDT" in result
+    assert "33.40°C" in result
+    assert "47.10 mm" in result
+    assert "October 15 to December 7" in result
+    assert "Recommendation\n" in result
+    assert "Financial outlook\n" in result
+    assert "Season plan\n" in result
+    assert "Field cautions\n" in result
+
+
+def test_final_explanation_formats_prefix_bdt_and_long_area_values() -> None:
+    message = (
+        "Potato ranks 2nd with a suitability score of 85.5. "
+        "The Rabi planting window is 10-15 to 12-07. "
+        "Your planned area is 0.6611570248 acres and is within budget. "
+        "Estimated cost is BDT 94408.0661166465600000, expected yield is "
+        "6186.2479339461600000 kg, and estimated profit is BDT "
+        "23130.6446283304800000000000."
+    )
+
+    result = _format_farmer_explanation(message)
+
+    assert "0.66 acres" in result
+    assert "BDT 94,408.07" in result
+    assert "6,186.25 kg" in result
+    assert "BDT 23,130.64" in result
+    assert "October 15 to December 7" in result
 
 
 async def test_selection_recalculates_from_stored_inputs_and_preserves_planting_window() -> None:

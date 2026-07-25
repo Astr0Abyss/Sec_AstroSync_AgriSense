@@ -1000,7 +1000,7 @@ class Tier0Workflow:
                 else DataOrigin.LIVE
             )
             final_response = {
-                "message": explanation.message,
+                "message": _format_farmer_explanation(explanation.message),
                 "highlights": explanation.highlights,
                 "evidence_warning": warning,
                 "selected_crop_id": state["selected_crop_id"],
@@ -1548,6 +1548,98 @@ def _format_month_day(value: str) -> str:
     return f"{parsed.strftime('%B')} {parsed.day}"
 
 
+def _format_farmer_explanation(message: str) -> str:
+    """Normalize model prose into deterministic farmer-readable display text."""
+
+    def replace_month_day(match: re.Match[str]) -> str:
+        month, day = match.groups()
+        try:
+            parsed = datetime(2000, int(month), int(day))
+        except ValueError:
+            return match.group(0)
+        return f"{parsed.strftime('%B')} {parsed.day}"
+
+    def replace_decimal(match: re.Match[str]) -> str:
+        return f"{float(match.group(0)):,.2f}"
+
+    formatted = re.sub(
+        r"\b(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b",
+        replace_month_day,
+        message,
+    )
+    formatted = re.sub(
+        r"(?<![\w.])-?\d+\.\d+(?!\d)",
+        replace_decimal,
+        formatted,
+    )
+    sentences = [
+        sentence.strip()
+        for sentence in re.split(r"(?<=[.!?])\s+", formatted.strip())
+        if sentence.strip()
+    ]
+    if len(sentences) < 2:
+        return formatted
+
+    groups: dict[str, list[str]] = {
+        "Recommendation": [],
+        "Financial outlook": [],
+        "Season plan": [],
+        "Field cautions": [],
+    }
+    for sentence in sentences:
+        normalized = sentence.casefold()
+        if any(term in normalized for term in ("selected crop", "ranks", "suitability score")):
+            heading = "Recommendation"
+        elif any(
+            term in normalized
+            for term in (
+                "budget",
+                "estimated cost",
+                "expected yield",
+                "estimated profit",
+                "net profit",
+                "revenue",
+                "roi",
+                "break-even",
+                "planned area",
+            )
+        ):
+            heading = "Financial outlook"
+        elif any(
+            term in normalized
+            for term in (
+                "planting",
+                "sowing",
+                "prepare land",
+                "fertilizer",
+                "irrigation",
+                "harvest",
+            )
+        ):
+            heading = "Season plan"
+        elif any(
+            term in normalized
+            for term in (
+                "weather",
+                "temperature",
+                "precipitation",
+                "rain",
+                "soil",
+                "risk",
+                "evidence",
+                "waterlogged",
+            )
+        ):
+            heading = "Field cautions"
+        else:
+            heading = "Recommendation"
+        groups[heading].append(sentence)
+
+    return "\n\n".join(
+        f"{heading}\n{' '.join(group)}" for heading, group in groups.items() if group
+    )
+
+
 def _explanation_prompt(
     state: AgriSenseState,
     ranking: CropRankingResponse,
@@ -1588,7 +1680,9 @@ def _explanation_prompt(
         "Do not calculate, modify, infer, or replace any numeric value, crop score, date, "
         "or source ID. Cite only supplied chunk_id values from evidence in citation_ids. "
         "Present dates in human-readable month-name format and every BDT amount with comma "
-        "grouping and exactly two decimal places; this is display formatting only. "
+        "grouping and exactly two decimal places; format all other decimal measurements "
+        "to two decimal places. Organize the message into short recommendation, financial "
+        "outlook, season plan, and field-caution sections. This is display formatting only. "
         "If evidence_confident is false, state that agronomic evidence needs review. "
         "Keep the message under 400 words and highlights to 3 items. "
         "Return only the requested JSON schema. "
