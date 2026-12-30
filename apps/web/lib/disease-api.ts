@@ -36,18 +36,15 @@ export async function screenLeafImage(
   signal?: AbortSignal,
 ): Promise<DiseaseScreeningResult> {
   const token = getAccountToken();
-  if (!token) {
-    throw new Error("Please sign in before checking a crop leaf.");
-  }
   const body = new FormData();
   body.append("image", image);
-  if (context.planId) body.append("plan_id", context.planId);
-  if (context.conversationId) body.append("conversation_id", context.conversationId);
+  if (token && context.planId) body.append("plan_id", context.planId);
+  if (token && context.conversationId) body.append("conversation_id", context.conversationId);
   const response = await fetch(`${API_BASE_URL}/api/v1/disease/screen`, {
     method: "POST",
     headers: {
       Accept: "application/json",
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body,
     signal,
