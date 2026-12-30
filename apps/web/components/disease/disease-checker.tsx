@@ -105,23 +105,6 @@ export function DiseaseChecker({
     setAnalyzing(false);
   }
 
-  if (!hasSession) {
-    return (
-      <section className="section-card" aria-labelledby="disease-signin-heading">
-        <p className="eyebrow">Verified farmer access</p>
-        <h1 id="disease-signin-heading">Sign in before screening a leaf image.</h1>
-        <p>
-          CropCare compares the image with a completed or saved farm plan, so an
-          authenticated farmer session is required.
-        </p>
-        <div className="disease-chat__controls">
-          <Link className="primary-button" href="/signin">Sign in</Link>
-          <Link className="secondary-button" href="/signup">Create account</Link>
-        </div>
-      </section>
-    );
-  }
-
   return (
     <div className="disease-chat">
       <section className="section-card disease-chat__conversation" aria-labelledby="disease-heading">
@@ -137,7 +120,7 @@ export function DiseaseChecker({
           <p>
             Upload one clear, well-lit leaf photo. I can screen supported apple, corn,
             grape, potato, rice, strawberry, tomato, and wheat conditions.
-            {crop ? ` Your saved plan is for ${crop}.` : ""}
+            {hasSession && crop ? ` Your saved plan is for ${crop}.` : ""}
           </p>
         </article>
         {previewUrl ? (
@@ -194,9 +177,11 @@ export function DiseaseChecker({
           saved to the farmer profile.
         </p>
       </section>
-      <Link className="secondary-button" href={planId ? `/plans/${planId}` : "/profile"}>
-        Return to saved plan
-      </Link>
+      {hasSession ? (
+        <Link className="secondary-button" href={planId ? `/plans/${planId}` : "/profile"}>
+          Return to saved plan
+        </Link>
+      ) : null}
     </div>
   );
 }
